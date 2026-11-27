@@ -1,5 +1,14 @@
 import type {
+  AdminSellerApplication,
   ApiErrorBody,
+  ApplicationStatus,
+  Category,
+  CategoryInput,
+  CategoryNode,
+  NotificationList,
+  SellerApplication,
+  SellerApplicationInput,
+  UploadRef,
   ApiErrorCode,
   AuthResult,
   AuthTokens,
@@ -48,7 +57,8 @@ export function createApiClient(options: ApiClientOptions) {
 
   async function raw(path: string, init: RequestInit, accessToken?: string): Promise<Response> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (init.body) headers['Content-Type'] = 'application/json';
+    // FormData sets its own multipart content type (with the boundary).
+    if (typeof init.body === 'string') headers['Content-Type'] = 'application/json';
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     try {
       return await doFetch(`${base}${path}`, { ...init, headers });
@@ -98,7 +108,7 @@ export function createApiClient(options: ApiClientOptions) {
     return refreshing;
   }
 
-  async function authed<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async function authedRaw(path: string, init: RequestInit = {}): Promise<Response> {
     const tokens = await options.tokens.get();
     if (!tokens) throw new ApiClientError(401, 'unauthorized', 'Not signed in');
     let res = await raw(path, init, tokens.accessToken);
@@ -107,8 +117,17 @@ export function createApiClient(options: ApiClientOptions) {
       if (!next) throw new ApiClientError(401, 'session_expired', 'Session expired');
       res = await raw(path, init, next.accessToken);
     }
-    return parse<T>(res);
+    return res;
   }
+
+  async function authed<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return parse<T>(await authedRaw(path, init));
+  }
+
+  const post = <T>(path: string, body?: unknown) =>
+    authed<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+  const patch = <T>(path: string, body: unknown) =>
+    authed<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 
   return {
     async requestOtp(phone: string): Promise<OtpRequestResult> {
@@ -146,7 +165,59 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (patch: { name?: string; locale?: Locale }) =>
       authed<User>('/me', { method: 'PATCH', body: JSON.stringify(patch) }),
 
+    /**
+     * Uploads a private verification document. `file` is a Blob/File on the web,
+     * or `{ uri, name, type }` in React Native.
+     */
+    uploadDocument(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
+      const form = new FormData();
+      form.append('file', file as Blob);
+      return authed<UploadRef>('/uploads', { method: 'POST', body: form });
+    },
+
+    /** Downloads a private document (owner or admin only). */
+    async downloadDocument(id: string): Promise<Blob> {
+      const res = await authedRaw(`/uploads/${id}`);
+      if (!res.ok) await parse(res);
+      return res.blob();
+    },
+
+    seller: {
+      /** The user's latest application, or null if they never applied. */
+      application: () => authed<SellerApplication | null>('/seller/application'),
+      apply: (input: SellerApplicationInput) => post<SellerApplication>('/seller/application', input),
+    },
+
+    /** Active categories as a two-level tree. Public: works signed out. */
+    async categories(): Promise<CategoryNode[]> {
+      return parse(await raw('/categories', { method: 'GET' }));
+    },
+
+    notifications: {
+      list: () => authed<NotificationList>('/notifications'),
+      markAllRead: () => post<void>('/notifications/read-all'),
+    },
+
     admin: {
+      listApplications: (status: ApplicationStatus = 'pending', page = 1) =>
+        authed<{ items: AdminSellerApplication[]; total: number }>(
+          `/admin/seller-applications?status=${status}&page=${page}`,
+        ),
+      getApplication: (id: string) => authed<AdminSellerApplication>(`/admin/seller-applications/${id}`),
+      approveApplication: (id: string) =>
+        post<AdminSellerApplication>(`/admin/seller-applications/${id}/approve`),
+      rejectApplication: (id: string, reason: string) =>
+        post<AdminSellerApplication>(`/admin/seller-applications/${id}/reject`, { reason }),
+      suspendSeller: (userId: string, reason: string) =>
+        post<User>(`/admin/sellers/${userId}/suspend`, { reason }),
+      reinstateSeller: (userId: string) => post<User>(`/admin/sellers/${userId}/reinstate`),
+
+      listCategories: () => authed<CategoryNode[]>('/admin/categories'),
+      createCategory: (input: CategoryInput) => post<Category>('/admin/categories', input),
+      updateCategory: (id: string, input: Partial<CategoryInput>) =>
+        patch<Category>(`/admin/categories/${id}`, input),
+      deleteCategory: (id: string) => authed<void>(`/admin/categories/${id}`, { method: 'DELETE' }),
+
       listUsers: (query: { q?: string; role?: string; page?: number } = {}) => {
         const params = new URLSearchParams();
         if (query.q) params.set('q', query.q);

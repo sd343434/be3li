@@ -35,7 +35,7 @@ export async function createTestApp() {
   const http = () => request(app.getHttpServer());
 
   async function resetDb() {
-    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications CASCADE');
     sms.sent = [];
     app.get(OtpIpLimiter).reset();
   }
@@ -48,7 +48,13 @@ export async function createTestApp() {
     return http().post('/auth/otp/verify').send({ phone, code, app: clientApp });
   }
 
-  return { app, prisma, sms, http, resetDb, signIn };
+  /** Signs in and returns the pieces most tests need. */
+  async function user(phone: string, clientApp: ClientApp = 'mobile') {
+    const { body } = await signIn(phone, clientApp);
+    return { token: body.accessToken as string, id: body.user.id as string, auth: { Authorization: `Bearer ${body.accessToken}` } };
+  }
+
+  return { app, prisma, sms, http, resetDb, signIn, user };
 }
 
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;

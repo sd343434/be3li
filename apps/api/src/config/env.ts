@@ -1,4 +1,5 @@
 import type { CountryCode } from 'libphonenumber-js';
+import { join } from 'node:path';
 
 export interface Env {
   nodeEnv: string;
@@ -12,6 +13,8 @@ export interface Env {
   adminPhones: string[];
   corsOrigins: string[];
   trustProxy: boolean;
+  /** Where LocalDiskStorage keeps uploaded files. */
+  uploadDir: string;
 }
 
 export const ENV = Symbol('ENV');
@@ -65,5 +68,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     adminPhones: list(source.ADMIN_PHONES),
     corsOrigins: list(source.CORS_ORIGINS),
     trustProxy: source.TRUST_PROXY === 'true',
+    uploadDir: source.UPLOAD_DIR || join(process.cwd(), 'storage'),
   };
 }

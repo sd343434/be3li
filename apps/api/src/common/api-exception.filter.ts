@@ -7,6 +7,7 @@ const STATUS_CODES: Record<number, ApiErrorCode> = {
   401: 'unauthorized',
   403: 'forbidden',
   404: 'not_found',
+  413: 'upload_too_large',
 };
 
 /** Gives every error response the same `{ statusCode, code, message }` shape. */

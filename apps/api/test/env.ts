@@ -8,3 +8,4 @@ process.env.SMS_PROVIDER = 'console';
 process.env.ADMIN_PHONES = '+962790000001';
 process.env.DEFAULT_PHONE_REGION = '';
 process.env.CORS_ORIGINS = '';
+process.env.UPLOAD_DIR = require('node:path').join(require('node:os').tmpdir(), 'be3li-test-uploads');

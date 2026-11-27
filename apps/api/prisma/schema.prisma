@@ -1,5 +1,6 @@
 // بيعلي — قاعدة البيانات.
 // المرحلة 1: المستخدمون، رموز OTP، الجلسات، إعدادات المنصة.
+// المرحلة 2: طلبات البائعين، الملفات المرفوعة، التصنيفات، الإشعارات.
 // باقي الجداول (القسم 9 من وثيقة المنتج) تُضاف مع مرحلتها.
 
 generator client {
@@ -42,7 +43,11 @@ model User {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  sessions Session[]
+  sessions             Session[]
+  uploads              Upload[]
+  sellerApplications   SellerApplication[] @relation("applicant")
+  reviewedApplications SellerApplication[] @relation("reviewer")
+  notifications        Notification[]
 
   @@map("users")
 }
@@ -82,4 +87,95 @@ model Setting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("settings")
+}
+
+enum ApplicationStatus {
+  pending
+  approved
+  rejected
+}
+
+// ملف مرفوع (وثائق التحقق حالياً). الملف نفسه بالتخزين، وهون بياناته فقط.
+// الوثائق خاصة: بيشوفها صاحبها والمشرفون فقط.
+model Upload {
+  id         String   @id @default(uuid()) @db.Uuid
+  ownerId    String   @map("owner_id") @db.Uuid
+  purpose    String // seller_document
+  storageKey String   @unique @map("storage_key")
+  mimeType   String   @map("mime_type")
+  sizeBytes  Int      @map("size_bytes")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+  @@map("uploads")
+}
+
+// كل تقديم صف جديد، عشان يضل تاريخ الطلبات المرفوضة محفوظ.
+model SellerApplication {
+  id                   String            @id @default(uuid()) @db.Uuid
+  userId               String            @map("user_id") @db.Uuid
+  businessName         String            @map("business_name")
+  contactPhone         String            @map("contact_phone")
+  city                 String
+  address              String
+  activityType         String            @map("activity_type")
+  // الهوية إجبارية، السجل التجاري إن وجد.
+  idDocumentId         String            @map("id_document_id") @db.Uuid
+  commercialRegisterId String?           @map("commercial_register_id") @db.Uuid
+  // الموقع الفعلي اللي بنستلم منه الطلبات.
+  pickupLat            Float             @map("pickup_lat")
+  pickupLng            Float             @map("pickup_lng")
+  pickupAddress        String            @map("pickup_address")
+  status               ApplicationStatus @default(pending)
+  reviewerId           String?           @map("reviewer_id") @db.Uuid
+  rejectReason         String?           @map("reject_reason")
+  reviewedAt           DateTime?         @map("reviewed_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+
+  user     User  @relation("applicant", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("reviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("seller_applications")
+}
+
+// شجرة من مستويين: رئيسي ← فرعي. السوقين (جديد/مستعمل) بيستخدموا نفس الشجرة.
+model Category {
+  id               String   @id @default(uuid()) @db.Uuid
+  parentId         String?  @map("parent_id") @db.Uuid
+  slug             String   @unique
+  nameAr           String   @map("name_ar")
+  nameEn           String   @map("name_en")
+  icon             String   @default("box")
+  isRealEstate     Boolean  @default(false) @map("is_real_estate")
+  // تعريف الحقول الإضافية للإعلانات بهذا التصنيف (انظر categories/attributes.ts).
+  attributesSchema Json     @default("[]") @map("attributes_schema")
+  sortOrder        Int      @default(0) @map("sort_order")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  parent   Category?  @relation("tree", fields: [parentId], references: [id], onDelete: Restrict)
+  children Category[] @relation("tree")
+
+  @@index([parentId, sortOrder])
+  @@map("categories")
+}
+
+// إشعارات داخل التطبيق. النص بيتولّد عند العميل حسب اللغة من type + data.
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  data      Json      @default("{}")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
