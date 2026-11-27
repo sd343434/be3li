@@ -33,7 +33,20 @@
       "expo-router",
       "expo-localization",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "توصيل بيعلي بيستخدم موقعك أثناء الدوام عشان توصلك المهام القريبة والمشتري يتابع طلبه."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "توصيل بيعلي بيستخدم الكاميرا لتصوير إثبات التسليم.",
+          "photosPermission": "توصيل بيعلي بيستخدم الصور لإرفاق إثبات التسليم."
+        }
+      ]
     ],
     "extra": {
       "supportsRTL": true

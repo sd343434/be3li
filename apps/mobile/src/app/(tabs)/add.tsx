@@ -352,7 +352,9 @@ export default function Add() {
           <Field testID="quantity" label={t('publish.quantity')} value={quantity} onChangeText={(v) => setQuantity(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" ltr />
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 }}>
             <AppText variant="label" style={{ fontSize: 15 }}>{t('publish.delivery')}</AppText>
-            <Switch testID="delivery" accessibilityLabel={t('publish.delivery')} value={delivery} onValueChange={setDelivery} trackColor={{ true: colors.brand, false: colors.border }} />
+            <View style={{ width: 56, alignItems: 'center', direction: 'ltr' }}>
+              <Switch testID="delivery" accessibilityLabel={t('publish.delivery')} value={delivery} onValueChange={setDelivery} trackColor={{ true: colors.brand, false: colors.border }} />
+            </View>
           </View>
 
           {errorNotice}

@@ -1,8 +1,8 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Image, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, Linking, View } from 'react-native';
 import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
-import { ApiClientError, errorKey, orderStatusKey, type MessageKey, type Order, type OrderStatus } from '@be3li/shared';
+import { ApiClientError, errorKey, orderStatusKey, type MessageKey, type Order, type OrderDelivery, type OrderStatus } from '@be3li/shared';
 import { Badge } from '../../features/ListingCard';
 import { ListScreen } from '../../features/ListScreen';
 import { MoneyRow } from '../../features/Money';
@@ -23,12 +23,26 @@ export default function OrderScreen() {
   const [error, setError] = useState<MessageKey | null>(null);
   const [form, setForm] = useState<'cancel' | 'issue' | null>(null);
   const [reason, setReason] = useState('');
+  const [delivery, setDelivery] = useState<OrderDelivery | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       if (status === 'signedIn') void api.orders.get(id).then(setOrder).catch(() => setOrder(null));
     }, [api, id, status]),
   );
+
+  // While a courier is involved, keep the delivery card (and the courier's position) fresh.
+  const tracking = !!order && order.delivery && user?.id === order.buyer.id && ['seller_confirmed', 'picked_up', 'out_for_delivery'].includes(order.status);
+  useEffect(() => {
+    if (!tracking) return setDelivery(null);
+    const refresh = () => {
+      void api.orders.delivery(id).then(setDelivery).catch(() => undefined);
+      void api.orders.get(id).then(setOrder).catch(() => undefined);
+    };
+    refresh();
+    const timer = setInterval(refresh, 10_000);
+    return () => clearInterval(timer);
+  }, [api, id, tracking]);
 
   async function run(action: () => Promise<Order>) {
     setBusy(true);
@@ -103,6 +117,40 @@ export default function OrderScreen() {
           })}
         </View>
       )}
+
+      {delivery ? (
+        <View testID="delivery-card" style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.ink, gap: space.md }}>
+          <AppText style={{ fontFamily: fonts.heading, fontSize: 17, color: colors.white }}>{`${t('delivery.title')} · ${t(`speed.${order.deliverySpeed}`)}`}</AppText>
+          {delivery.courier ? (
+            <View style={{ gap: 2 }}>
+              <AppText style={{ color: '#D1D5DB', fontSize: 13 }}>{t('delivery.courier')}</AppText>
+              <AppText style={{ fontFamily: fonts.button, fontSize: 16, color: colors.white }}>{`${delivery.courier.name ?? ''} · ${delivery.courier.vehicleType} \u2066${delivery.courier.vehiclePlate}\u2069`}</AppText>
+              <AppText accessibilityRole="link" onPress={() => Linking.openURL(`tel:${delivery.courier!.phone}`)} style={{ color: colors.brand, fontFamily: fonts.button, fontSize: 15 }}>
+                {`${t('delivery.call')} \u2066${delivery.courier.phone}\u2069`}
+              </AppText>
+            </View>
+          ) : (
+            <AppText style={{ color: '#D1D5DB' }}>{t('delivery.waitingCourier')}</AppText>
+          )}
+          <View style={{ backgroundColor: colors.white, borderRadius: radius.button, padding: space.md, alignItems: 'center', gap: 2 }}>
+            <AppText variant="muted" style={{ fontSize: 13 }}>{t('delivery.code')}</AppText>
+            <AppText testID="confirm-code" style={{ fontFamily: fonts.heading, fontSize: 30, lineHeight: 40, letterSpacing: 10 }}>{delivery.confirmCode}</AppText>
+            <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18, textAlign: 'center' }}>{t('delivery.codeHint')}</AppText>
+          </View>
+          {delivery.location ? (
+            <View testID="live-location" style={{ gap: 4 }}>
+              <AppText style={{ color: '#D1D5DB', fontSize: 13 }}>{`${t('delivery.liveLocation')} · ${t('delivery.updatedAt', { time: time.format(new Date(delivery.location.at)) })}`}</AppText>
+              <AppText
+                accessibilityRole="link"
+                onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${delivery.location!.lat},${delivery.location!.lng}`)}
+                style={{ color: colors.brand, fontFamily: fonts.button, fontSize: 15 }}
+              >
+                {`${t('delivery.openMap')} \u2066(${delivery.location.lat.toFixed(4)}, ${delivery.location.lng.toFixed(4)})\u2069`}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
         <MoneyRow label={t('checkout.items')} value={price(order.itemsTotal)} />

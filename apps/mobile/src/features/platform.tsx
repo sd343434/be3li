@@ -11,6 +11,7 @@ interface PlatformValue {
   /** Bumped when favorites change, so lists can refresh. */
   favoritesVersion: number;
   depositPercent: number;
+  sameDayExtraFee: number;
   /** Label for a delivery fee: with the distance when it is priced by distance. */
   deliveryLabel(km: number | null): string;
   /** Number of lines in the cart, for the badge. */
@@ -31,6 +32,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const [currency, setCurrency] = useState<string | null>(null);
   const [depositPercent, setDepositPercent] = useState(10);
   const [feeMode, setFeeMode] = useState<'distance' | 'fixed'>('distance');
+  const [sameDayExtraFee, setSameDayExtraFee] = useState(0);
   const [cartCount, setCartCount] = useState(0);
   const [checkoutItems, setCheckoutItems] = useState<OrderItemInput[]>([]);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
@@ -44,6 +46,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
         setCurrency(s.currency);
         setDepositPercent(s.depositPercent);
         setFeeMode(s.deliveryFeeMode);
+        setSameDayExtraFee(s.sameDayExtraFee);
       })
       .catch(() => undefined);
   }, [api]);
@@ -96,13 +99,14 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       toggleFavorite,
       favoritesVersion,
       depositPercent,
+      sameDayExtraFee,
       deliveryLabel: (km) => (feeMode === 'fixed' || km === null ? t('checkout.deliveryFeeFixed') : t('checkout.deliveryFee', { km })),
       cartCount,
       refreshCart,
       checkoutItems,
       setCheckoutItems,
     }),
-    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, feeMode, t, cartCount, refreshCart, checkoutItems],
+    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, sameDayExtraFee, feeMode, t, cartCount, refreshCart, checkoutItems],
   );
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }

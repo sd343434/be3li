@@ -5,8 +5,8 @@ import { ApiClientError, errorKey, formatPrice, type AdminSettings, type Message
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
-type Draft = Record<keyof AdminSettings, string>;
-type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode'>;
+type Draft = Record<Exclude<keyof AdminSettings, 'autoAssign'>, string> & { autoAssign: boolean };
+type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign'>;
 interface NumberField {
   key: NumberKey;
   label: MessageKey;
@@ -23,6 +23,10 @@ const DELIVERY: NumberField[] = [
   { key: 'deliveryBaseFee', label: 'admin.deliveryBaseFee', step: '0.05', mode: 'distance' },
   { key: 'deliveryFeePerKm', label: 'admin.deliveryFeePerKm', step: '0.05', mode: 'distance' },
   { key: 'deliveryFixedFee', label: 'admin.deliveryFixedFee', step: '0.05', mode: 'fixed' },
+];
+const COURIERS: NumberField[] = [
+  { key: 'sameDayExtraFee', label: 'admin.sameDayExtraFee', step: '0.05' },
+  { key: 'courierSharePercent', label: 'admin.courierSharePercent', step: '1' },
 ];
 
 /** العملة، العربون، العمولة، ورسوم التوصيل — بدون تحديث للكود. */
@@ -42,6 +46,9 @@ export default function SettingsPage() {
     deliveryFeePerKm: String(s.deliveryFeePerKm),
     deliveryFeeMode: s.deliveryFeeMode,
     deliveryFixedFee: String(s.deliveryFixedFee),
+    sameDayExtraFee: String(s.sameDayExtraFee),
+    courierSharePercent: String(s.courierSharePercent),
+    autoAssign: s.autoAssign,
   });
 
   useEffect(() => {
@@ -63,6 +70,9 @@ export default function SettingsPage() {
         deliveryFeePerKm: Number(draft.deliveryFeePerKm),
         deliveryFeeMode: draft.deliveryFeeMode === 'fixed' ? 'fixed' : 'distance',
         deliveryFixedFee: Number(draft.deliveryFixedFee),
+        sameDayExtraFee: Number(draft.sameDayExtraFee),
+        courierSharePercent: Number(draft.courierSharePercent),
+        autoAssign: draft.autoAssign,
       });
       setDraft(toDraft(next));
       setSaved(true);
@@ -107,6 +117,12 @@ export default function SettingsPage() {
             </select>
           </div>
           {DELIVERY.filter((field) => field.mode === (fixed ? 'fixed' : 'distance')).map(numberField)}
+          {COURIERS.map(numberField)}
+          <label className="check">
+            <input id="autoAssign" type="checkbox" checked={draft.autoAssign} onChange={(e) => setDraft({ ...draft, autoAssign: e.target.checked })} />
+            {t('admin.autoAssign')}
+          </label>
+          <span className="hint">{t('admin.autoAssignHint')}</span>
           <span className="hint" data-testid="delivery-example">
             {t('admin.deliveryExample', { fee: formatPrice(Number.isFinite(example) ? example : 0, draft.currency.trim().toUpperCase() || null, locale) })}
           </span>

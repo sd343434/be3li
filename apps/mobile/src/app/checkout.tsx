@@ -2,8 +2,9 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { AppText, Button, colors, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
-import { ApiClientError, errorKey, type CheckoutQuote, type MessageKey } from '@be3li/shared';
+import { ApiClientError, errorKey, type CheckoutQuote, type DeliverySpeed, type MessageKey } from '@be3li/shared';
 import { AddressPicker } from '../features/AddressPicker';
+import { Chips } from '../features/Chips';
 import { ListScreen } from '../features/ListScreen';
 import { MoneyRow } from '../features/Money';
 import { usePlatform } from '../features/platform';
@@ -12,9 +13,10 @@ import { usePlatform } from '../features/platform';
 export default function CheckoutScreen() {
   const { t } = useI18n();
   const { api } = useAuth();
-  const { price, deliveryLabel, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
+  const { price, deliveryLabel, sameDayExtraFee, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
   const router = useRouter();
   const [addressId, setAddressId] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<DeliverySpeed>('next_day');
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
@@ -28,20 +30,20 @@ export default function CheckoutScreen() {
     let cancelled = false;
     setError(null);
     api.orders
-      .quote(checkoutItems, addressId)
+      .quote(checkoutItems, addressId, speed)
       .then((q) => !cancelled && setQuote(q))
       .catch((e) => !cancelled && (setQuote(null), setError(toError(e))));
     return () => {
       cancelled = true;
     };
-  }, [api, addressId, checkoutItems]);
+  }, [api, addressId, checkoutItems, speed]);
 
   async function pay() {
     if (!addressId) return;
     setBusy(true);
     setError(null);
     try {
-      const orders = await api.orders.place(checkoutItems, addressId);
+      const orders = await api.orders.place(checkoutItems, addressId, speed);
       // Each order is confirmed by its own deposit. If one fails, the rest stay
       // in «طلباتي» waiting for their deposit.
       for (const order of orders) await api.orders.payDeposit(order.id);
@@ -67,6 +69,22 @@ export default function CheckoutScreen() {
   return (
     <ListScreen title={t('checkout.title')} loading={false} empty={checkoutItems.length === 0 ? t('cart.empty') : null}>
       <AddressPicker value={addressId} onChange={setAddressId} />
+
+      {addressId && quote?.orders.some((o) => o.delivery) !== false ? (
+        <View style={{ gap: space.sm }}>
+          <AppText variant="title" style={{ fontSize: 18 }}>{t('checkout.speed')}</AppText>
+          <Chips<DeliverySpeed>
+            wrap
+            testID="speed"
+            value={speed}
+            onChange={setSpeed}
+            options={[
+              { value: 'next_day', label: t('speed.next_day') },
+              { value: 'same_day', label: `${t('speed.same_day')}${sameDayExtraFee > 0 ? ` ${t('checkout.speedExtra', { amount: price(sameDayExtraFee) })}` : ''}` },
+            ]}
+          />
+        </View>
+      ) : null}
 
       {addressId ? (
         <View style={{ gap: space.md }}>
