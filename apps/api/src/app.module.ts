@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminStatsController } from './admin/admin-stats.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 import { AuthModule } from './auth/auth.module';
 import { AdminCategoriesController, CategoriesController } from './categories/categories.controller';
@@ -20,6 +21,7 @@ import { UsersController } from './users/users.controller';
     HealthController,
     UsersController,
     AdminUsersController,
+    AdminStatsController,
     UploadsController,
     SellerController,
     AdminSellersController,

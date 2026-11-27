@@ -19,6 +19,12 @@ export default function UsersPage() {
   const { t, locale } = useI18n();
 
   const [q, setQ] = useState('');
+
+  // The search box in the top bar lands here with ?q=…
+  useEffect(() => {
+    const initial = new URLSearchParams(window.location.search).get('q');
+    if (initial) setQ(initial);
+  }, []);
   const [role, setRole] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ items: User[]; total: number } | null>(null);

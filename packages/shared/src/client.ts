@@ -1,5 +1,6 @@
 import type {
   AdminSellerApplication,
+  AdminStats,
   ApiErrorBody,
   ApplicationStatus,
   Category,
@@ -199,6 +200,7 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     admin: {
+      stats: () => authed<AdminStats>('/admin/stats'),
       listApplications: (status: ApplicationStatus = 'pending', page = 1) =>
         authed<{ items: AdminSellerApplication[]; total: number }>(
           `/admin/seller-applications?status=${status}&page=${page}`,

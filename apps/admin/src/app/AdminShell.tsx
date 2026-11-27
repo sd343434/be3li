@@ -2,59 +2,105 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { MessageKey } from '@be3li/shared';
-import { Be3liLogo } from '@be3li/ui/web';
-import { colors } from '@be3li/ui';
-import { LanguageToggle, useAuth, useI18n } from '@be3li/web-kit';
+import { Be3liMark } from '@be3li/ui/web';
+import { useAuth, useI18n } from '@be3li/web-kit';
+import { Icon, type IconName } from './icons';
 
-const NAV: { href: string; label: MessageKey }[] = [
-  { href: '/', label: 'admin.applications' },
-  { href: '/users', label: 'admin.users' },
-  { href: '/categories', label: 'admin.categories' },
+const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
+  { href: '/', label: 'dash.title', icon: 'grid' },
+  { href: '/applications', label: 'admin.applications', icon: 'file' },
+  { href: '/users', label: 'admin.users', icon: 'users' },
+  { href: '/categories', label: 'admin.categories', icon: 'folder' },
 ];
 
-/** Frame for every admin page: sends signed-out visitors to the login page. */
-export function AdminShell({ children }: { children: ReactNode }) {
+/**
+ * Frame for every admin page: icon rail, top bar, and the page itself.
+ * `aside` is the tall panel beside the top bar (the dashboard's tracker).
+ * Signed-out visitors are sent to the login page.
+ */
+export function AdminShell({ children, aside, bare = false }: { children: ReactNode; aside?: ReactNode; bare?: boolean }) {
   const { status, signOut } = useAuth();
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (status === 'signedOut') router.replace('/login');
   }, [status, router]);
 
   if (status !== 'signedIn') {
-    return <p className="container muted admin-main">{t('common.loading')}</p>;
+    return <p className="adm-loading muted">{t('common.loading')}</p>;
   }
 
-  const isActive = (href: string) => (href === '/' ? pathname === '/' || pathname.startsWith('/applications') : pathname.startsWith(href));
+  const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
+
+  function search(event: FormEvent) {
+    event.preventDefault();
+    router.push(`/users${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`);
+  }
 
   return (
-    <>
-      <header className="admin-bar">
-        <div className="container">
-          <div className="row">
-            <Be3liLogo size={24} color={colors.white} />
-            <span className="title">{t('brand.admin')}</span>
-          </div>
-          <div className="row">
-            <LanguageToggle />
-            <button type="button" className="btn btn-small btn-brand" onClick={signOut}>
-              {t('auth.logout')}
-            </button>
-          </div>
-        </div>
-        <nav className="container admin-nav" aria-label={t('brand.admin')}>
+    <div className="adm">
+      <aside className="adm-rail">
+        <Link href="/" className="adm-round adm-logo" aria-label={t('brand.admin')}>
+          <Be3liMark size={24} />
+        </Link>
+        <nav className="adm-rail-nav" aria-label={t('brand.admin')}>
           {NAV.map((item) => (
-            <Link key={item.href} href={item.href} aria-current={isActive(item.href) ? 'page' : undefined}>
-              {t(item.label)}
+            <Link
+              key={item.href}
+              href={item.href}
+              className="adm-round"
+              aria-label={t(item.label)}
+              title={t(item.label)}
+              aria-current={isActive(item.href) ? 'page' : undefined}
+            >
+              <Icon name={item.icon} />
             </Link>
           ))}
         </nav>
-      </header>
-      <main className="container admin-main stack">{children}</main>
-    </>
+        <div className="adm-rail-end">
+          <button
+            type="button"
+            className="adm-round"
+            aria-label={t('dash.language')}
+            title={locale === 'ar' ? 'English' : 'العربية'}
+            onClick={() => setLocale(locale === 'ar' ? 'en' : 'ar')}
+          >
+            <Icon name="globe" />
+          </button>
+          <button type="button" className="adm-round" aria-label={t('auth.logout')} title={t('auth.logout')} onClick={signOut}>
+            <Icon name="logout" />
+          </button>
+        </div>
+      </aside>
+
+      <div className={`adm-body${aside ? ' has-aside' : ''}`}>
+        <header className="adm-top">
+          <Link href="/categories" className="adm-pill-dark">
+            <Icon name="plus" size={18} />
+            {t('dash.addCategory')}
+          </Link>
+          <form className="adm-search" role="search" onSubmit={search}>
+            <Icon name="search" size={18} />
+            <input
+              type="search"
+              aria-label={t('dash.search')}
+              placeholder={t('dash.search')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </form>
+          <Link href="/applications" className="adm-round" aria-label={t('admin.applications')} title={t('admin.applications')}>
+            <Icon name="bell" />
+          </Link>
+        </header>
+        {aside ? <div className="adm-aside">{aside}</div> : null}
+        {bare ? children : <main className="adm-page stack">{children}</main>}
+      </div>
+    </div>
   );
 }

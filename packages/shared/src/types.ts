@@ -184,3 +184,22 @@ export interface NotificationList {
 
 export const UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 export const UPLOAD_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+
+/** Live numbers for the admin dashboard home. */
+export interface AdminStats {
+  applications: { pending: number; approved: number; rejected: number; total: number };
+  users: { total: number; sellersApproved: number; sellersSuspended: number };
+  categories: { total: number; active: number };
+  /** The last 7 days, oldest first (UTC days). */
+  days: { date: string; newUsers: number; applications: number; approved: number; rejected: number }[];
+  recentApplications: {
+    id: string;
+    businessName: string;
+    status: ApplicationStatus;
+    applicantPhone: string;
+    applicantName: string | null;
+    createdAt: string;
+  }[];
+  recentUsers: User[];
+  mainCategories: { id: string; nameAr: string; nameEn: string; isActive: boolean; children: number }[];
+}

@@ -109,7 +109,7 @@ export default function ApplicationPage() {
 
   return (
     <AdminShell>
-      <Link href="/" className="btn btn-link" style={{ alignSelf: 'flex-start' }}>
+      <Link href="/applications" className="btn btn-link" style={{ alignSelf: 'flex-start' }}>
         {t('admin.back')}
       </Link>
       {error ? (
