@@ -1,0 +1,101 @@
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, View } from 'react-native';
+import { AppText, Button, colors, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
+import { ApiClientError, errorKey, type CheckoutQuote, type MessageKey } from '@be3li/shared';
+import { AddressPicker } from '../features/AddressPicker';
+import { ListScreen } from '../features/ListScreen';
+import { MoneyRow } from '../features/Money';
+import { usePlatform } from '../features/platform';
+
+/** العنوان، ملخص الطلب، ودفع العربون. */
+export default function CheckoutScreen() {
+  const { t } = useI18n();
+  const { api } = useAuth();
+  const { price, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
+  const router = useRouter();
+  const [addressId, setAddressId] = useState<string | null>(null);
+  const [quote, setQuote] = useState<CheckoutQuote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [done, setDone] = useState(false);
+
+  const toError = (e: unknown): MessageKey => (e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
+
+  // The delivery fee depends on the address, so the summary follows the choice.
+  useEffect(() => {
+    if (!addressId || checkoutItems.length === 0) return setQuote(null);
+    let cancelled = false;
+    setError(null);
+    api.orders
+      .quote(checkoutItems, addressId)
+      .then((q) => !cancelled && setQuote(q))
+      .catch((e) => !cancelled && (setQuote(null), setError(toError(e))));
+    return () => {
+      cancelled = true;
+    };
+  }, [api, addressId, checkoutItems]);
+
+  async function pay() {
+    if (!addressId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const orders = await api.orders.place(checkoutItems, addressId);
+      // Each order is confirmed by its own deposit. If one fails, the rest stay
+      // in «طلباتي» waiting for their deposit.
+      for (const order of orders) await api.orders.payDeposit(order.id);
+      setCheckoutItems([]);
+      await refreshCart();
+      setDone(true);
+    } catch (e) {
+      setError(toError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <ListScreen title={t('checkout.title')} loading={false} empty={null}>
+        <Notice tone="success" text={t('checkout.done')} />
+        <Button testID="view-orders" label={t('checkout.viewOrders')} onPress={() => router.replace('/orders')} />
+      </ListScreen>
+    );
+  }
+
+  return (
+    <ListScreen title={t('checkout.title')} loading={false} empty={checkoutItems.length === 0 ? t('cart.empty') : null}>
+      <AddressPicker value={addressId} onChange={setAddressId} />
+
+      {addressId ? (
+        <View style={{ gap: space.md }}>
+          <AppText variant="title" style={{ fontSize: 18 }}>{t('checkout.summary')}</AppText>
+          {!quote && !error ? <ActivityIndicator color={colors.brand} /> : null}
+          {quote?.lines.map((line) => (
+            <View key={line.listingId} testID="quote-line" style={{ padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border }}>
+              <AppText variant="label" style={{ fontSize: 15, marginBottom: 4 }}>{`${line.title} × ${line.quantity}`}</AppText>
+              <MoneyRow label={t('checkout.items')} value={price(line.itemsTotal)} />
+              {line.delivery ? (
+                <MoneyRow testID="delivery-fee" label={t('checkout.deliveryFee', { km: line.distanceKm ?? 0 })} value={price(line.deliveryFee)} />
+              ) : (
+                <AppText variant="muted" style={{ fontSize: 13 }}>{t('checkout.pickupFromSeller')}</AppText>
+              )}
+            </View>
+          ))}
+          {quote ? (
+            <View style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
+              <MoneyRow testID="deposit-total" strong accent label={t('checkout.depositNow', { percent: quote.lines[0]?.depositPercent ?? 10 })} value={price(quote.depositTotal)} />
+              <MoneyRow testID="remaining-total" label={t('checkout.remainingLater')} value={price(quote.remainingTotal)} />
+              <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20, marginTop: space.sm }}>{t('checkout.depositNote')}</AppText>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {error ? <Notice text={t(error)} /> : null}
+      <Button testID="pay-deposit" label={t('checkout.payDeposit', { amount: quote ? price(quote.depositTotal) : '…' })} onPress={pay} loading={busy} disabled={!quote} />
+      <AppText variant="muted" style={{ textAlign: 'center', fontSize: 12, lineHeight: 18 }}>{t('checkout.mockNote')}</AppText>
+    </ListScreen>
+  );
+}

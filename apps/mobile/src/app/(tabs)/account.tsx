@@ -29,6 +29,10 @@ export default function Account() {
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
       <SellerStatusCard rejectReason={rejectReason} />
       <View style={{ gap: space.sm }}>
+        <Button testID="open-orders" variant="outline" label={t('orders.title')} onPress={() => router.push('/orders')} />
+        {user?.role === 'seller' ? (
+          <Button testID="open-incoming" variant="outline" label={t('orders.incoming')} onPress={() => router.push('/incoming')} />
+        ) : null}
         <Button testID="open-favorites" variant="outline" label={t('favorites.title')} onPress={() => router.push('/favorites')} />
         {user?.role === 'seller' ? (
           <Button testID="open-my-listings" variant="outline" label={t('mine.title')} onPress={() => router.push('/my-listings')} />

@@ -213,7 +213,7 @@ const ar = {
   'order.status.deposit_paid': 'العربون مدفوع والطلب مثبّت',
   'order.status.seller_confirmed': 'البائع جهّز البضاعة',
   'order.status.picked_up': 'المندوب استلم من البائع',
-  'order.status.out_for_delivery': 'بالطريق إلك',
+  'order.status.out_for_delivery': 'الطلب بالطريق',
   'order.status.delivered': 'تم التسليم',
   'order.status.completed': 'مكتمل',
   'order.status.cancelled': 'ملغي',

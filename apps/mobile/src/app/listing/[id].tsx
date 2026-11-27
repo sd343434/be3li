@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button, colors, Direction, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
-import { conditionKey, marketKey, type Listing } from '@be3li/shared';
+import { ApiClientError, conditionKey, errorKey, marketKey, type Listing, type MessageKey } from '@be3li/shared';
 import { Badge } from '../../features/ListingCard';
 import { usePlatform } from '../../features/platform';
 
@@ -20,14 +20,16 @@ function Row({ label, value }: { label: string; value: string }) {
 export default function ListingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, locale, rtl } = useI18n();
-  const { api, status } = useAuth();
-  const { price, isFavorite, toggleFavorite } = usePlatform();
+  const { api, status, user } = useAuth();
+  const { price, isFavorite, toggleFavorite, refreshCart, setCheckoutItems } = usePlatform();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const width = Math.min(windowWidth, 640);
   const [listing, setListing] = useState<Listing | null | undefined>(undefined);
   const [photo, setPhoto] = useState(0);
+  const [inCart, setInCart] = useState(false);
+  const [cartError, setCartError] = useState<MessageKey | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +62,25 @@ export default function ListingScreen() {
   }
 
   const favorite = isFavorite(listing.id);
+  const mine = user?.id === listing.seller.id;
+
+  async function addToCart() {
+    if (status !== 'signedIn') return router.push('/login');
+    setCartError(null);
+    try {
+      await api.cart.set(listing!.id, 1);
+      setInCart(true);
+      await refreshCart();
+    } catch (e) {
+      setCartError(e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
+    }
+  }
+
+  function buyNow() {
+    if (status !== 'signedIn') return router.push('/login');
+    setCheckoutItems([{ listingId: listing!.id, quantity: 1 }]);
+    router.push('/checkout');
+  }
   const name = (c: { nameAr: string; nameEn: string }) => (locale === 'ar' ? c.nameAr : c.nameEn);
 
   return (
@@ -163,8 +184,23 @@ export default function ListingScreen() {
       </ScrollView>
 
       <View style={{ padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), borderTopWidth: 1, borderTopColor: colors.border, gap: space.xs, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
-        <Button testID="buy-now" label={`${t('listing.buyNow')} · ${price(listing.price)}`} onPress={() => undefined} disabled />
-        <AppText variant="muted" style={{ textAlign: 'center', fontSize: 12, lineHeight: 18 }}>{t('listing.buySoon')}</AppText>
+        {listing.isRealEstate ? null : mine ? (
+          <AppText variant="muted" style={{ textAlign: 'center' }}>{t('listing.ownListing')}</AppText>
+        ) : listing.quantity < 1 ? (
+          <Button testID="buy-now" label={t('listing.soldOut')} onPress={() => undefined} disabled />
+        ) : (
+          <>
+            {cartError ? <Notice text={t(cartError)} /> : null}
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Button testID="add-to-cart" variant="outline" label={t(inCart ? 'listing.inCart' : 'listing.addToCart')} onPress={addToCart} disabled={inCart} />
+              </View>
+              <View style={{ flex: 1.4 }}>
+                <Button testID="buy-now" label={`${t('listing.buyNow')} · ${price(listing.price)}`} onPress={buyNow} />
+              </View>
+            </View>
+          </>
+        )}
       </View>
     </Direction>
   );

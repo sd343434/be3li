@@ -1,0 +1,156 @@
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { View } from 'react-native';
+import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
+import { ApiClientError, errorKey, orderStatusKey, type MessageKey, type Order, type OrderStatus } from '@be3li/shared';
+import { Badge } from '../../features/ListingCard';
+import { ListScreen } from '../../features/ListScreen';
+import { MoneyRow } from '../../features/Money';
+import { statusTone } from '../../features/OrderList';
+import { usePlatform } from '../../features/platform';
+
+const DELIVERY_STEPS: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'picked_up', 'out_for_delivery', 'delivered', 'completed'];
+const PICKUP_STEPS: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'delivered', 'completed'];
+
+/** تتبّع الطلب، المبالغ، والإجراءات المتاحة لكل طرف. */
+export default function OrderScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { t, locale } = useI18n();
+  const { api, user, status } = useAuth();
+  const { price } = usePlatform();
+  const [order, setOrder] = useState<Order | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [form, setForm] = useState<'cancel' | 'issue' | null>(null);
+  const [reason, setReason] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      if (status === 'signedIn') void api.orders.get(id).then(setOrder).catch(() => setOrder(null));
+    }, [api, id, status]),
+  );
+
+  async function run(action: () => Promise<Order>) {
+    setBusy(true);
+    setError(null);
+    try {
+      setOrder(await action());
+      setForm(null);
+      setReason('');
+    } catch (e) {
+      setError(e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
+      // Someone else may have moved the order meanwhile: show its true state.
+      void api.orders.get(id).then(setOrder).catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!order) {
+    return <ListScreen title={t('orders.tracking')} loading={order === undefined} empty={order === null ? t('error.not_found') : null}>{null}</ListScreen>;
+  }
+
+  const isBuyer = user?.id === order.buyer.id;
+  const isSeller = user?.id === order.seller.id;
+  const closed = order.status === 'cancelled' || order.status === 'returned';
+  const steps = order.delivery ? DELIVERY_STEPS : PICKUP_STEPS;
+  const reached = steps.indexOf(order.status);
+  const time = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-u-nu-latn' : 'en', { dateStyle: 'medium', timeStyle: 'short' });
+  const at = (s: OrderStatus) => order.events.find((e) => e.status === s)?.createdAt;
+  const canPayRemaining = isBuyer && !order.remainingPaidVia && ['deposit_paid', 'seller_confirmed', 'picked_up', 'out_for_delivery'].includes(order.status);
+  const canCancel = (isBuyer && ['pending_deposit', 'deposit_paid'].includes(order.status)) || (isSeller && ['deposit_paid', 'seller_confirmed'].includes(order.status));
+
+  return (
+    <ListScreen title={t('orders.number', { number: order.number })} loading={false} empty={null}>
+      <View style={{ gap: space.sm }}>
+        <Badge label={t(orderStatusKey(order.status))} tone={statusTone(order.status)} />
+        <AppText variant="title">{`${order.listingTitle} × ${order.quantity}`}</AppText>
+        <AppText variant="muted">{isSeller ? `${t('orders.buyer')}: ${order.buyer.name ?? ''} ⁦${order.buyer.phone}⁩` : order.seller.businessName}</AppText>
+      </View>
+
+      {closed ? (
+        <Notice text={`${t(orderStatusKey(order.status))}${order.cancelReason ? ` — ${order.cancelReason}` : ''}${order.fundsStatus === 'refunded' && isBuyer ? `\n${t('orders.refunded')}` : ''}`} />
+      ) : order.status === 'pending_deposit' ? null : (
+        <View testID="timeline" style={{ padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, gap: space.md }}>
+          <AppText variant="label" style={{ fontSize: 15 }}>{t('orders.tracking')}</AppText>
+          {steps.map((step, index) => {
+            const done = index <= reached;
+            const when = at(step);
+            return (
+              <View key={step} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: done ? colors.brand : colors.border }}>
+                  {done ? <Icon name="check" size={14} color={colors.ink} /> : null}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AppText style={{ fontFamily: done ? fonts.button : fonts.text, fontSize: 15, color: done ? colors.ink : colors.mutedSoft }}>{t(orderStatusKey(step))}</AppText>
+                  {when ? <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{time.format(new Date(when))}</AppText> : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+      <View style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
+        <MoneyRow label={t('checkout.items')} value={price(order.itemsTotal)} />
+        {order.delivery ? <MoneyRow label={t('checkout.deliveryFee', { km: order.distanceKm ?? 0 })} value={price(order.deliveryFee)} /> : null}
+        <MoneyRow label={t('orders.deposit', { percent: order.depositPercent })} value={price(order.depositAmount)} />
+        <MoneyRow testID="order-remaining" strong label={t(order.remainingPaidVia === 'online' ? 'orders.remainingPaidOnline' : order.remainingPaidVia === 'cod' ? 'orders.remainingPaidCod' : 'orders.remaining')} value={price(order.remainingAmount)} />
+        {isSeller && order.sellerPayout ? (
+          <>
+            <MoneyRow label={t('orders.commission')} value={price(order.commissionAmount ?? '0')} />
+            <MoneyRow testID="seller-payout" strong accent label={t('orders.payout')} value={price(order.sellerPayout)} />
+          </>
+        ) : null}
+        {order.fundsStatus !== 'none' ? (
+          <AppText testID="funds" variant="muted" style={{ fontSize: 13, marginTop: space.sm }}>
+            {t(order.fundsStatus === 'held' ? 'orders.fundsHeld' : order.fundsStatus === 'released' ? 'orders.fundsReleased' : 'orders.fundsRefunded')}
+          </AppText>
+        ) : null}
+      </View>
+
+      <AppText variant="muted" style={{ fontSize: 14 }}>{`${t('checkout.address')}: ${order.address.city} · ${order.address.details}`}</AppText>
+
+      {order.issueReason ? <Notice tone="info" text={isBuyer ? t('orders.issueSent') : t('admin.issue', { reason: order.issueReason })} /> : null}
+      {error ? <Notice text={t(error)} /> : null}
+
+      {form ? (
+        <View style={{ gap: space.md }}>
+          <Field testID="reason" label={t(form === 'cancel' ? 'orders.cancelReason' : 'orders.issueReason')} hint={t('admin.reasonHint')} value={reason} onChangeText={setReason} maxLength={500} />
+          <Button
+            testID="submit-reason"
+            variant="ink"
+            label={t(form === 'cancel' ? 'orders.confirmCancel' : 'orders.sendIssue')}
+            loading={busy}
+            disabled={reason.trim().length < 5}
+            onPress={() => run(() => (form === 'cancel' ? api.orders.cancel(order.id, reason.trim()) : api.orders.reportIssue(order.id, reason.trim())))}
+          />
+          <Button variant="text" label={t('admin.cancel')} onPress={() => setForm(null)} />
+        </View>
+      ) : (
+        <View style={{ gap: space.sm }}>
+          {isBuyer && order.status === 'pending_deposit' ? (
+            <Button testID="pay-deposit" label={t('orders.payDeposit', { amount: price(order.depositAmount) })} loading={busy} onPress={() => run(() => api.orders.payDeposit(order.id))} />
+          ) : null}
+          {canPayRemaining ? (
+            <Button testID="pay-remaining" variant="outline" label={t('orders.payRemaining', { amount: price(order.remainingAmount) })} loading={busy} onPress={() => run(() => api.orders.payRemaining(order.id))} />
+          ) : null}
+          {isSeller && order.status === 'deposit_paid' ? (
+            <Button testID="seller-confirm" label={t('orders.sellerConfirm')} loading={busy} onPress={() => run(() => api.orders.sellerConfirm(order.id))} />
+          ) : null}
+          {isSeller && !order.delivery && order.status === 'seller_confirmed' ? (
+            <Button testID="hand-over" label={t('orders.handOver')} loading={busy} onPress={() => run(() => api.orders.handOver(order.id))} />
+          ) : null}
+          {isBuyer && order.status === 'delivered' ? (
+            <>
+              <Button testID="confirm-received" label={t('orders.confirmReceived')} loading={busy} onPress={() => run(() => api.orders.confirmReceived(order.id))} />
+              <AppText variant="muted" style={{ textAlign: 'center', fontSize: 13 }}>{t('orders.confirmReceivedHint')}</AppText>
+              {order.issueReason ? null : <Button testID="report-issue" variant="text" label={t('orders.reportIssue')} onPress={() => setForm('issue')} />}
+            </>
+          ) : null}
+          {canCancel ? <Button testID="cancel-order" variant="text" label={t('orders.cancel')} onPress={() => setForm('cancel')} /> : null}
+        </View>
+      )}
+    </ListScreen>
+  );
+}

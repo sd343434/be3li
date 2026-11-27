@@ -27,7 +27,7 @@ const NO_FILTERS: Filters = { priceMin: '', priceMax: '', city: '', condition: n
 export default function Home() {
   const { t, locale, rtl, textAlign } = useI18n();
   const { api, status } = useAuth();
-  const { categories } = usePlatform();
+  const { categories, cartCount } = usePlatform();
   const router = useRouter();
 
   const [tab, setTab] = useState<Tab>('new');
@@ -118,20 +118,28 @@ export default function Home() {
     <View style={{ gap: space.md, paddingBottom: space.md }}>
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Be3liLogo size={30} fontFamily={fonts.heading} />
-        <Pressable
-          testID="bell"
-          accessibilityRole="button"
-          accessibilityLabel={t('notif.title')}
-          onPress={() => router.push('/notifications')}
-          style={{ width: touch.min, height: touch.min, borderRadius: radius.button, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Icon name="bell" size={22} />
-          {unread > 0 ? (
-            <View testID="unread-badge" style={{ position: 'absolute', top: -4, end: -4, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: fonts.heading, fontSize: 11, color: colors.ink }}>{unread}</Text>
-            </View>
-          ) : null}
-        </Pressable>
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          {[
+            { id: 'cart', icon: 'cart' as const, label: t('cart.title'), href: '/cart' as const, count: cartCount, badge: 'cart-badge' },
+            { id: 'bell', icon: 'bell' as const, label: t('notif.title'), href: '/notifications' as const, count: unread, badge: 'unread-badge' },
+          ].map((button) => (
+            <Pressable
+              key={button.id}
+              testID={button.id}
+              accessibilityRole="button"
+              accessibilityLabel={button.label}
+              onPress={() => router.push(button.href)}
+              style={{ width: touch.min, height: touch.min, borderRadius: radius.button, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Icon name={button.icon} size={22} />
+              {button.count > 0 ? (
+                <View testID={button.badge} style={{ position: 'absolute', top: -4, end: -4, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontFamily: fonts.heading, fontSize: 11, color: colors.ink }}>{button.count}</Text>
+                </View>
+              ) : null}
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', gap: space.sm }}>

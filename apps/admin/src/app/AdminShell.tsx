@@ -11,9 +11,11 @@ import { Icon, type IconName } from './icons';
 const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/', label: 'dash.title', icon: 'grid' },
   { href: '/applications', label: 'admin.applications', icon: 'file' },
+  { href: '/orders', label: 'admin.orders', icon: 'bag' },
   { href: '/listings', label: 'admin.listings', icon: 'tag' },
   { href: '/users', label: 'admin.users', icon: 'users' },
   { href: '/categories', label: 'admin.categories', icon: 'folder' },
+  { href: '/settings', label: 'admin.settings', icon: 'gear' },
 ];
 
 /**

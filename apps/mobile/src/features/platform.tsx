@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth, useI18n } from '@be3li/mobile-kit';
-import { formatPrice, type CategoryNode } from '@be3li/shared';
+import { formatPrice, type CategoryNode, type OrderItemInput } from '@be3li/shared';
 
 interface PlatformValue {
   categories: CategoryNode[];
@@ -10,6 +10,13 @@ interface PlatformValue {
   toggleFavorite(listingId: string): Promise<void>;
   /** Bumped when favorites change, so lists can refresh. */
   favoritesVersion: number;
+  depositPercent: number;
+  /** Number of lines in the cart, for the badge. */
+  cartCount: number;
+  refreshCart(): Promise<void>;
+  /** What the checkout screen is about to order. */
+  checkoutItems: OrderItemInput[];
+  setCheckoutItems(items: OrderItemInput[]): void;
 }
 
 const PlatformContext = createContext<PlatformValue | null>(null);
@@ -20,18 +27,40 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const { locale } = useI18n();
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [currency, setCurrency] = useState<string | null>(null);
+  const [depositPercent, setDepositPercent] = useState(10);
+  const [cartCount, setCartCount] = useState(0);
+  const [checkoutItems, setCheckoutItems] = useState<OrderItemInput[]>([]);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [favoritesVersion, setVersion] = useState(0);
 
   useEffect(() => {
     void api.categories().then(setCategories).catch(() => undefined);
-    void api.settings().then((s) => setCurrency(s.currency)).catch(() => undefined);
+    void api
+      .settings()
+      .then((s) => {
+        setCurrency(s.currency);
+        setDepositPercent(s.depositPercent);
+      })
+      .catch(() => undefined);
+  }, [api]);
+
+  const refreshCart = useCallback(async () => {
+    try {
+      setCartCount((await api.cart.list()).length);
+    } catch {
+      // Keep the last known count.
+    }
   }, [api]);
 
   useEffect(() => {
-    if (status !== 'signedIn') return setFavorites(new Set());
+    if (status !== 'signedIn') {
+      setFavorites(new Set());
+      setCartCount(0);
+      return;
+    }
     void api.favorites.ids().then((ids) => setFavorites(new Set(ids))).catch(() => undefined);
-  }, [api, status]);
+    void refreshCart();
+  }, [api, status, refreshCart]);
 
   const toggleFavorite = useCallback(
     async (listingId: string) => {
@@ -62,8 +91,13 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       isFavorite: (id) => favorites.has(id),
       toggleFavorite,
       favoritesVersion,
+      depositPercent,
+      cartCount,
+      refreshCart,
+      checkoutItems,
+      setCheckoutItems,
     }),
-    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion],
+    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, cartCount, refreshCart, checkoutItems],
   );
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }

@@ -1,9 +1,9 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, colors, Direction, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
-import { notificationKey, type AppNotification } from '@be3li/shared';
+import { notificationKey, orderStatusKey, type AppNotification } from '@be3li/shared';
 import { ScreenHeader } from '../features/ScreenHeader';
 
 export default function NotificationsScreen() {
@@ -48,9 +48,11 @@ export default function NotificationsScreen() {
           </AppText>
         ) : (
           items.map((n) => (
-            <View
+            <Pressable
               key={n.id}
               testID="notification"
+              accessibilityRole={n.data.orderId ? 'link' : undefined}
+              onPress={() => n.data.orderId && router.push(`/order/${n.data.orderId}`)}
               style={{
                 backgroundColor: n.readAt ? colors.surface : colors.bg,
                 borderWidth: 1,
@@ -60,10 +62,10 @@ export default function NotificationsScreen() {
                 gap: space.xs,
               }}
             >
-              <AppText>{t(notificationKey(n.type), { title: n.data.title ?? '' })}</AppText>
+              <AppText>{t(notificationKey(n.type), { title: n.data.title ?? '', number: n.data.number ?? '', status: n.data.status ? t(orderStatusKey(n.data.status)) : '' })}</AppText>
               {n.data.reason ? <AppText variant="muted">{t('notif.reason', { reason: n.data.reason })}</AppText> : null}
               <AppText variant="muted" style={{ fontSize: 13 }}>{date.format(new Date(n.createdAt))}</AppText>
-            </View>
+            </Pressable>
           ))
         )}
       </ScrollView>

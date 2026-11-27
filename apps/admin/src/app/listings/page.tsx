@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiClientError, errorKey, formatPrice, marketKey, type AdminListing, type MessageKey } from '@be3li/shared';
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
@@ -8,7 +8,7 @@ import { AdminShell } from '../AdminShell';
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 type Filter = '' | 'active' | 'hidden';
 
-/** Listings moderation, plus the platform currency shown next to every price. */
+/** Listings moderation: hide a listing (with a reason for the seller) or restore it. */
 export default function ListingsPage() {
   const { status, api } = useAuth();
   const { t, locale } = useI18n();
@@ -16,10 +16,8 @@ export default function ListingsPage() {
   const [filter, setFilter] = useState<Filter>('');
   const [data, setData] = useState<{ items: AdminListing[]; total: number } | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
-  const [currencyDraft, setCurrencyDraft] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<MessageKey | null>(null);
-  const [saved, setSaved] = useState(false);
 
   const toError = (e: unknown): MessageKey => (e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
 
@@ -39,25 +37,8 @@ export default function ListingsPage() {
   }, [status, load]);
 
   useEffect(() => {
-    void api.settings().then((s) => {
-      setCurrency(s.currency);
-      setCurrencyDraft(s.currency ?? '');
-    }).catch(() => undefined);
+    void api.settings().then((s) => setCurrency(s.currency)).catch(() => undefined);
   }, [api]);
-
-  async function saveCurrency(event: FormEvent) {
-    event.preventDefault();
-    setSaved(false);
-    try {
-      const next = await api.admin.updateSettings({ currency: currencyDraft.trim() || null });
-      setCurrency(next.currency);
-      setCurrencyDraft(next.currency ?? '');
-      setError(null);
-      setSaved(true);
-    } catch (e) {
-      setError(toError(e));
-    }
-  }
 
   async function act(listing: AdminListing, action: () => Promise<unknown>) {
     setBusyId(listing.id);
@@ -85,18 +66,6 @@ export default function ListingsPage() {
         <h1>{t('admin.listings')}</h1>
         {data ? <span className="muted ltr">{data.total}</span> : null}
       </div>
-
-      <form className="card stack" onSubmit={saveCurrency}>
-        <div className="toolbar">
-          <div className="field">
-            <label htmlFor="currency">{t('admin.currency')}</label>
-            <input id="currency" className="input ltr" style={{ textAlign: 'start', textTransform: 'uppercase' }} maxLength={3} value={currencyDraft} onChange={(e) => setCurrencyDraft(e.target.value)} aria-describedby="currency-hint" />
-          </div>
-          <button className="btn btn-ink">{t('admin.saveCurrency')}</button>
-        </div>
-        <span id="currency-hint" className="hint">{currency ? t('admin.currencyHint') : t('admin.currencyUnset')}</span>
-        {saved ? <span role="status" className="notice notice-success">{t('account.saved')}</span> : null}
-      </form>
 
       <div className="toolbar">
         <div className="field">

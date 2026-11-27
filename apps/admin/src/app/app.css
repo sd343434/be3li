@@ -188,7 +188,7 @@ html {
 .adm-rail-nav {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
   margin-top: 63px;
 }
 .adm-rail-end {
