@@ -1,10 +1,17 @@
 import type {
+  AdminListing,
   AdminSellerApplication,
   AdminStats,
   ApiErrorBody,
   ApplicationStatus,
   Category,
   CategoryInput,
+  Listing,
+  ListingCard,
+  ListingInput,
+  ListingPage,
+  ListingQuery,
+  PublicSettings,
   CategoryNode,
   NotificationList,
   SellerApplication,
@@ -176,6 +183,49 @@ export function createApiClient(options: ApiClientOptions) {
       return authed<UploadRef>('/uploads', { method: 'POST', body: form });
     },
 
+    /** Uploads a public listing photo (images only). */
+    uploadListingImage(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
+      const form = new FormData();
+      form.append('file', file as Blob);
+      return authed<UploadRef>('/uploads?purpose=listing_image', { method: 'POST', body: form });
+    },
+
+    /** Public URL of a listing photo. */
+    mediaUrl: (uploadId: string) => `${base}/media/${uploadId}`,
+
+    /** Public: currency and other display settings. */
+    async settings(): Promise<PublicSettings> {
+      return parse(await raw('/settings', { method: 'GET' }));
+    },
+
+    listings: {
+      /** Public search. */
+      async search(query: ListingQuery = {}): Promise<ListingPage> {
+        const params = new URLSearchParams();
+        for (const [key, value] of Object.entries(query)) {
+          if (value !== undefined && value !== '') params.set(key, String(value));
+        }
+        const qs = params.toString();
+        return parse(await raw(`/listings${qs ? `?${qs}` : ''}`, { method: 'GET' }));
+      },
+      /** Public detail. */
+      async get(id: string): Promise<Listing> {
+        return parse(await raw(`/listings/${id}`, { method: 'GET' }));
+      },
+      create: (input: ListingInput) => post<Listing>('/listings', input),
+      update: (id: string, input: Partial<ListingInput>) => patch<Listing>(`/listings/${id}`, input),
+      remove: (id: string) => authed<void>(`/listings/${id}`, { method: 'DELETE' }),
+      /** The signed-in seller's own listings, hidden ones included. */
+      mine: () => authed<ListingCard[]>('/seller/listings'),
+    },
+
+    favorites: {
+      list: () => authed<ListingCard[]>('/favorites'),
+      ids: () => authed<string[]>('/favorites/ids'),
+      add: (listingId: string) => authed<void>(`/favorites/${listingId}`, { method: 'PUT' }),
+      remove: (listingId: string) => authed<void>(`/favorites/${listingId}`, { method: 'DELETE' }),
+    },
+
     /** Downloads a private document (owner or admin only). */
     async downloadDocument(id: string): Promise<Blob> {
       const res = await authedRaw(`/uploads/${id}`);
@@ -200,6 +250,14 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     admin: {
+      listListings: (query: { q?: string; status?: string; page?: number } = {}) => {
+        const params = new URLSearchParams();
+        for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));
+        return authed<{ items: AdminListing[]; total: number }>(`/admin/listings?${params}`);
+      },
+      hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
+      restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      updateSettings: (input: { currency: string | null }) => patch<PublicSettings>('/admin/settings', input),
       stats: () => authed<AdminStats>('/admin/stats'),
       listApplications: (status: ApplicationStatus = 'pending', page = 1) =>
         authed<{ items: AdminSellerApplication[]; total: number }>(

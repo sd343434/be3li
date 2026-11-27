@@ -1,0 +1,333 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma, type Category, type Listing as DbListing, type ListingMedia, type User } from '@prisma/client';
+import type {
+  AdminListing,
+  AttributeField,
+  AttributeValues,
+  Listing,
+  ListingCard,
+  ListingInput,
+  ListingPage,
+  ListingQuery,
+} from '@be3li/shared';
+import { ApiError } from '../common/api-error';
+import { normalizeArabic, searchTerms } from '../common/arabic';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
+import { validateAttributes } from './attributes';
+
+export const PAGE_SIZE = 20;
+const MAX_IMAGES = 10;
+
+type WithCard = DbListing & { media: ListingMedia[]; category: Category };
+type WithDetail = WithCard & { seller: User; category: Category & { parent: Category | null } };
+
+const cardInclude = { media: { orderBy: { order: 'asc' as const } }, category: true };
+
+/** A listing the public can see: active, from a seller in good standing. */
+const PUBLIC: Prisma.ListingWhereInput = {
+  status: 'active',
+  seller: { role: 'seller', sellerStatus: 'approved', isActive: true },
+  category: { isActive: true, OR: [{ parentId: null }, { parent: { isActive: true } }] },
+};
+
+const invalid = (message: string) => new ApiError(400, 'listing_invalid', message);
+
+function toCard(l: WithCard): ListingCard {
+  return {
+    id: l.id,
+    title: l.title,
+    price: l.price.toFixed(3),
+    market: l.market,
+    listingType: l.listingType,
+    condition: l.condition,
+    city: l.city,
+    deliveryEnabled: l.deliveryEnabled,
+    isRealEstate: l.category.isRealEstate,
+    coverImageId: l.media[0]?.uploadId ?? null,
+    status: l.status,
+    createdAt: l.createdAt.toISOString(),
+  };
+}
+
+@Injectable()
+export class ListingsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  /** A sub-category's fields are its main category's fields plus its own. */
+  private schemaOf(category: Category & { parent: Category | null }): AttributeField[] {
+    return [
+      ...((category.parent?.attributesSchema ?? []) as unknown as AttributeField[]),
+      ...(category.attributesSchema as unknown as AttributeField[]),
+    ];
+  }
+
+  private toDetail(l: WithDetail): Listing {
+    return {
+      ...toCard(l),
+      description: l.description,
+      quantity: l.quantity,
+      attributes: l.attributes as AttributeValues,
+      imageIds: l.media.map((m) => m.uploadId),
+      hiddenReason: l.hiddenReason,
+      category: { id: l.category.id, nameAr: l.category.nameAr, nameEn: l.category.nameEn, parentId: l.category.parentId },
+      attributesSchema: this.schemaOf(l.category),
+      seller: {
+        id: l.seller.id,
+        businessName: l.seller.businessName ?? l.seller.name ?? '',
+        verified: l.seller.sellerStatus === 'approved',
+      },
+    };
+  }
+
+  /**
+   * Applies every publishing rule and returns the row data. `current` is the
+   * listing being edited, so unchanged fields keep their value.
+   */
+  private async prepare(seller: User, input: Partial<ListingInput>, current?: WithDetail) {
+    const categoryId = input.categoryId ?? current?.categoryId;
+    const category = categoryId
+      ? await this.prisma.category.findUnique({ where: { id: categoryId }, include: { parent: true, children: { where: { isActive: true }, take: 1 } } })
+      : null;
+    if (!category || !category.isActive || category.parent?.isActive === false) throw invalid('Category not found');
+    // Listings go in the most specific category available.
+    if (category.children.length > 0) throw invalid('Choose a sub-category');
+
+    // Real-estate publishing needs an active subscription, which arrives with
+    // the subscriptions phase. Until then nobody holds one.
+    if (category.isRealEstate) {
+      throw new ApiError(403, 'real_estate_subscription_required', 'Real-estate listings need an active subscription');
+    }
+
+    const market = input.market ?? current?.market;
+    if (market !== 'new' && market !== 'used') throw invalid('Choose the new or the used market');
+
+    const condition = input.condition === undefined && current?.market === market ? current?.condition ?? undefined : input.condition;
+    if (market === 'used' && !condition) throw invalid('Condition is required for used items');
+    if (market === 'new' && condition) throw invalid('Condition applies to used items only');
+
+    const title = (input.title ?? current?.title ?? '').trim();
+    const description = (input.description ?? current?.description ?? '').trim();
+    const city = (input.city ?? current?.city ?? '').trim();
+
+    let price: Prisma.Decimal;
+    try {
+      price = new Prisma.Decimal(input.price ?? current?.price ?? '');
+    } catch {
+      throw invalid('Price must be a number');
+    }
+    if (!price.isFinite() || price.lte(0) || price.gte('100000000000') || price.decimalPlaces() > 3) {
+      throw invalid('Price must be a positive amount with at most 3 decimals');
+    }
+
+    const attributes = validateAttributes(this.schemaOf(category), input.attributes ?? current?.attributes ?? {});
+    if (!attributes.ok) throw invalid(attributes.error);
+
+    const banned = await this.settings.findBannedWord(`${title} ${description}`);
+    if (banned) throw new ApiError(422, 'content_not_allowed', `This content is not allowed on the platform ("${banned}")`);
+
+    return {
+      row: {
+        categoryId: category.id,
+        market,
+        title,
+        description,
+        price,
+        condition: market === 'used' ? condition! : null,
+        attributes: attributes.value,
+        city,
+        quantity: input.quantity ?? current?.quantity ?? 1,
+        deliveryEnabled: input.deliveryEnabled ?? current?.deliveryEnabled ?? true,
+        searchText: normalizeArabic(`${title} ${description} ${city}`),
+        cityNorm: normalizeArabic(city),
+      },
+    };
+  }
+
+  /** Images must be this seller's own listing photos, not attached elsewhere. */
+  private async checkImages(seller: User, imageIds: string[], listingId?: string) {
+    if (imageIds.length < 1 || imageIds.length > MAX_IMAGES) throw invalid(`A listing needs 1 to ${MAX_IMAGES} photos`);
+    if (new Set(imageIds).size !== imageIds.length) throw invalid('The same photo was added twice');
+    const uploads = await this.prisma.upload.findMany({
+      where: { id: { in: imageIds }, ownerId: seller.id, purpose: 'listing_image' },
+      include: { media: true },
+    });
+    if (uploads.length !== imageIds.length) throw invalid('Unknown photo');
+    if (uploads.some((u) => u.media && u.media.listingId !== listingId)) throw invalid('A photo is already used by another listing');
+  }
+
+  private detail(id: string) {
+    return this.prisma.listing.findUnique({
+      where: { id },
+      include: { ...cardInclude, seller: true, category: { include: { parent: true } } },
+    });
+  }
+
+  async create(seller: User, input: ListingInput): Promise<Listing> {
+    const { row } = await this.prepare(seller, input);
+    await this.checkImages(seller, input.imageIds);
+    const created = await this.prisma.listing.create({
+      data: {
+        ...row,
+        sellerId: seller.id,
+        listingType: 'photo',
+        media: { create: input.imageIds.map((uploadId, order) => ({ uploadId, order })) },
+      },
+    });
+    return this.toDetail((await this.detail(created.id))!);
+  }
+
+  private async owned(seller: User, id: string): Promise<WithDetail> {
+    const listing = await this.detail(id);
+    // Someone else's listing looks exactly like a missing one.
+    if (!listing || listing.sellerId !== seller.id || listing.status === 'deleted') {
+      throw new ApiError(404, 'not_found', 'Listing not found');
+    }
+    return listing;
+  }
+
+  async update(seller: User, id: string, input: Partial<ListingInput>): Promise<Listing> {
+    const current = await this.owned(seller, id);
+    const { row } = await this.prepare(seller, input, current);
+    if (input.imageIds) await this.checkImages(seller, input.imageIds, id);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.listing.update({ where: { id }, data: row });
+      if (input.imageIds) {
+        await tx.listingMedia.deleteMany({ where: { listingId: id } });
+        await tx.listingMedia.createMany({ data: input.imageIds.map((uploadId, order) => ({ listingId: id, uploadId, order })) });
+      }
+    });
+    return this.toDetail((await this.detail(id))!);
+  }
+
+  async remove(seller: User, id: string): Promise<void> {
+    await this.owned(seller, id);
+    await this.prisma.listing.update({ where: { id }, data: { status: 'deleted' } });
+  }
+
+  async mine(seller: User): Promise<ListingCard[]> {
+    const rows = await this.prisma.listing.findMany({
+      where: { sellerId: seller.id, status: { not: 'deleted' } },
+      include: cardInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(toCard);
+  }
+
+  async search(query: ListingQuery): Promise<ListingPage> {
+    const and: Prisma.ListingWhereInput[] = [PUBLIC];
+    if (query.market) and.push({ market: query.market });
+    if (query.condition) and.push({ condition: query.condition });
+    if (query.categoryId) and.push({ OR: [{ categoryId: query.categoryId }, { category: { parentId: query.categoryId } }] });
+    if (query.priceMin !== undefined) and.push({ price: { gte: query.priceMin } });
+    if (query.priceMax !== undefined) and.push({ price: { lte: query.priceMax } });
+    if (query.city?.trim()) and.push({ cityNorm: { contains: normalizeArabic(query.city) } });
+    // Every word of the search must appear somewhere in the listing.
+    for (const term of searchTerms(query.q ?? '')) and.push({ searchText: { contains: term } });
+
+    const where = { AND: and };
+    const page = query.page ?? 1;
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.listing.findMany({
+        where,
+        include: cardInclude,
+        orderBy: query.sort === 'cheapest' ? [{ price: 'asc' }, { createdAt: 'desc' }] : [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
+      this.prisma.listing.count({ where }),
+    ]);
+    return { items: rows.map(toCard), total, page, pageSize: PAGE_SIZE };
+  }
+
+  /** Public detail. The owner and admins can also open a hidden listing. */
+  async get(id: string, viewer?: User | null): Promise<Listing> {
+    const listing = await this.detail(id);
+    const notFound = new ApiError(404, 'not_found', 'Listing not found');
+    if (!listing || listing.status === 'deleted') throw notFound;
+    const privileged = viewer && (viewer.role === 'admin' || viewer.id === listing.sellerId);
+    if (!privileged) {
+      const visible = await this.prisma.listing.count({ where: { AND: [PUBLIC, { id }] } });
+      if (!visible) throw notFound;
+    }
+    return this.toDetail(listing);
+  }
+
+  // ---- favorites ----
+
+  async addFavorite(user: User, listingId: string): Promise<void> {
+    const visible = await this.prisma.listing.count({ where: { AND: [PUBLIC, { id: listingId }] } });
+    if (!visible) throw new ApiError(404, 'not_found', 'Listing not found');
+    await this.prisma.favorite.upsert({
+      where: { userId_listingId: { userId: user.id, listingId } },
+      create: { userId: user.id, listingId },
+      update: {},
+    });
+  }
+
+  async removeFavorite(user: User, listingId: string): Promise<void> {
+    await this.prisma.favorite.deleteMany({ where: { userId: user.id, listingId } });
+  }
+
+  /** Favorites that are still on sale; hidden or removed ones drop out. */
+  async favorites(user: User): Promise<ListingCard[]> {
+    const rows = await this.prisma.favorite.findMany({
+      where: { userId: user.id, listing: PUBLIC },
+      include: { listing: { include: cardInclude } },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map((f) => toCard(f.listing));
+  }
+
+  async favoriteIds(user: User): Promise<string[]> {
+    const rows = await this.prisma.favorite.findMany({ where: { userId: user.id, listing: PUBLIC }, select: { listingId: true } });
+    return rows.map((r) => r.listingId);
+  }
+
+  // ---- admin ----
+
+  private toAdmin(l: WithCard & { seller: User }): AdminListing {
+    return {
+      ...toCard(l),
+      hiddenReason: l.hiddenReason,
+      seller: { id: l.seller.id, businessName: l.seller.businessName ?? l.seller.name ?? '', phone: l.seller.phone },
+    };
+  }
+
+  async adminList(query: { q?: string; status?: 'active' | 'hidden'; page?: number }) {
+    const and: Prisma.ListingWhereInput[] = [{ status: query.status ?? { not: 'deleted' } }];
+    for (const term of searchTerms(query.q ?? '')) and.push({ searchText: { contains: term } });
+    const where = { AND: and };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.listing.findMany({
+        where,
+        include: { ...cardInclude, seller: true },
+        orderBy: { createdAt: 'desc' },
+        skip: ((query.page ?? 1) - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
+      this.prisma.listing.count({ where }),
+    ]);
+    return { items: rows.map((r) => this.toAdmin(r)), total };
+  }
+
+  /** Hides a listing from the public (with a reason for the seller), or restores it. */
+  async setHidden(id: string, hidden: boolean, reason?: string): Promise<AdminListing> {
+    const from = hidden ? 'active' : 'hidden';
+    return this.prisma.$transaction(async (tx) => {
+      const moved = await tx.listing.updateMany({
+        where: { id, status: from },
+        data: { status: hidden ? 'hidden' : 'active', hiddenReason: hidden ? reason : null },
+      });
+      if (moved.count === 0) throw new ApiError(404, 'not_found', 'Listing not found');
+      const listing = await tx.listing.findUniqueOrThrow({ where: { id }, include: { ...cardInclude, seller: true } });
+      await this.notifications.notify(listing.sellerId, hidden ? 'listing_hidden' : 'listing_restored', { reason, title: listing.title }, tx);
+      return this.toAdmin(listing);
+    });
+  }
+}

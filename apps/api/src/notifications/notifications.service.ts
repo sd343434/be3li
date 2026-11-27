@@ -20,7 +20,7 @@ export class NotificationsService {
   async notify(
     userId: string,
     type: NotificationType,
-    data: { reason?: string } = {},
+    data: { reason?: string; title?: string } = {},
     tx: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     await tx.notification.create({ data: { userId, type, data } });

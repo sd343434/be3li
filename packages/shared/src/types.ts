@@ -11,6 +11,8 @@ export interface User {
   name: string | null;
   role: Role;
   sellerStatus: SellerStatus;
+  /** Shop name, set once the seller is approved. */
+  businessName: string | null;
   locale: Locale;
   isActive: boolean;
   createdAt: string;
@@ -55,6 +57,10 @@ export const API_ERROR_CODES = [
   'seller_state_invalid',
   'category_invalid',
   'category_has_children',
+  'listing_invalid',
+  'content_not_allowed',
+  'real_estate_subscription_required',
+  'settings_invalid',
   'internal_error',
 ] as const;
 
@@ -166,13 +172,15 @@ export const NOTIFICATION_TYPES = [
   'seller_rejected',
   'seller_suspended',
   'seller_reinstated',
+  'listing_hidden',
+  'listing_restored',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface AppNotification {
   id: string;
   type: NotificationType;
-  data: { reason?: string };
+  data: { reason?: string; title?: string };
   readAt: string | null;
   createdAt: string;
 }
@@ -202,4 +210,92 @@ export interface AdminStats {
   }[];
   recentUsers: User[];
   mainCategories: { id: string; nameAr: string; nameEn: string; isActive: boolean; children: number }[];
+}
+
+export type Market = 'new' | 'used';
+export type ListingType = 'photo' | 'reel' | 'auction';
+export const ITEM_CONDITIONS = ['excellent', 'very_good', 'good', 'needs_repair'] as const;
+export type ItemCondition = (typeof ITEM_CONDITIONS)[number];
+export type ListingStatus = 'active' | 'hidden' | 'deleted';
+export type ListingSort = 'newest' | 'cheapest';
+
+export const LISTING_MAX_IMAGES = 10;
+
+export type AttributeValues = Record<string, string | number>;
+
+export interface ListingInput {
+  categoryId: string;
+  market: Market;
+  title: string;
+  description: string;
+  /** Decimal as a string or number, e.g. "149.5". */
+  price: string | number;
+  /** Required for the used market, not allowed for new. */
+  condition?: ItemCondition;
+  attributes?: AttributeValues;
+  city: string;
+  quantity?: number;
+  deliveryEnabled?: boolean;
+  /** Upload ids of 1–10 listing images, in display order. */
+  imageIds: string[];
+}
+
+/** What a card in a grid needs. */
+export interface ListingCard {
+  id: string;
+  title: string;
+  /** Decimal string, e.g. "149.500". Format with `formatPrice`. */
+  price: string;
+  market: Market;
+  listingType: ListingType;
+  condition: ItemCondition | null;
+  city: string;
+  deliveryEnabled: boolean;
+  isRealEstate: boolean;
+  /** Upload id of the first image; build its URL with `mediaUrl`. */
+  coverImageId: string | null;
+  status: ListingStatus;
+  createdAt: string;
+}
+
+export interface Listing extends ListingCard {
+  description: string;
+  quantity: number;
+  attributes: AttributeValues;
+  imageIds: string[];
+  hiddenReason: string | null;
+  category: { id: string; nameAr: string; nameEn: string; parentId: string | null };
+  /** Extra fields of the category (with its main category's), for labels. */
+  attributesSchema: AttributeField[];
+  seller: { id: string; businessName: string; verified: boolean };
+}
+
+export interface ListingQuery {
+  q?: string;
+  market?: Market;
+  categoryId?: string;
+  priceMin?: number;
+  priceMax?: number;
+  city?: string;
+  condition?: ItemCondition;
+  sort?: ListingSort;
+  page?: number;
+}
+
+export interface ListingPage {
+  items: ListingCard[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface AdminListing extends ListingCard {
+  hiddenReason: string | null;
+  seller: { id: string; businessName: string; phone: string };
+}
+
+/** Platform settings the apps need to render (set by the admin team). */
+export interface PublicSettings {
+  /** ISO 4217 code such as "JOD", or null until the admin team sets it. */
+  currency: string | null;
 }

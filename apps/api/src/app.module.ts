@@ -6,10 +6,14 @@ import { AdminCategoriesController, CategoriesController } from './categories/ca
 import { CategoriesService } from './categories/categories.service';
 import { AppConfigModule } from './config/config.module';
 import { HealthController } from './health.controller';
+import { ListingsController } from './listings/listings.controller';
+import { ListingsService } from './listings/listings.service';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AdminSellersController, SellerController } from './sellers/sellers.controller';
 import { SellersService } from './sellers/sellers.service';
+import { SettingsController } from './settings/settings.controller';
+import { SettingsService } from './settings/settings.service';
 import { SmsModule } from './sms/sms.module';
 import { StorageModule } from './storage/storage.module';
 import { UploadsController } from './uploads/uploads.controller';
@@ -27,7 +31,9 @@ import { UsersController } from './users/users.controller';
     AdminSellersController,
     CategoriesController,
     AdminCategoriesController,
+    ListingsController,
+    SettingsController,
   ],
-  providers: [SellersService, CategoriesService],
+  providers: [SellersService, CategoriesService, ListingsService, SettingsService],
 })
 export class AppModule {}

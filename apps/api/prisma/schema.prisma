@@ -1,6 +1,7 @@
 // بيعلي — قاعدة البيانات.
 // المرحلة 1: المستخدمون، رموز OTP، الجلسات، إعدادات المنصة.
 // المرحلة 2: طلبات البائعين، الملفات المرفوعة، التصنيفات، الإشعارات.
+// المرحلة 3: الإعلانات بالصور، صورها، والمفضلة.
 // باقي الجداول (القسم 9 من وثيقة المنتج) تُضاف مع مرحلتها.
 
 generator client {
@@ -40,6 +41,8 @@ model User {
   sellerStatus SellerStatus @default(none) @map("seller_status")
   locale       Locale       @default(ar)
   isActive     Boolean      @default(true) @map("is_active")
+  // اسم المتجر، بينحط عند الموافقة على طلب البائع.
+  businessName String?      @map("business_name")
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
@@ -48,6 +51,8 @@ model User {
   sellerApplications   SellerApplication[] @relation("applicant")
   reviewedApplications SellerApplication[] @relation("reviewer")
   notifications        Notification[]
+  listings             Listing[]
+  favorites            Favorite[]
 
   @@map("users")
 }
@@ -100,13 +105,14 @@ enum ApplicationStatus {
 model Upload {
   id         String   @id @default(uuid()) @db.Uuid
   ownerId    String   @map("owner_id") @db.Uuid
-  purpose    String // seller_document
+  purpose    String // seller_document (خاص) | listing_image (عام)
   storageKey String   @unique @map("storage_key")
   mimeType   String   @map("mime_type")
   sizeBytes  Int      @map("size_bytes")
   createdAt  DateTime @default(now()) @map("created_at")
 
-  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  media ListingMedia?
 
   @@index([ownerId])
   @@map("uploads")
@@ -160,6 +166,7 @@ model Category {
 
   parent   Category?  @relation("tree", fields: [parentId], references: [id], onDelete: Restrict)
   children Category[] @relation("tree")
+  listings Listing[]
 
   @@index([parentId, sortOrder])
   @@map("categories")
@@ -178,4 +185,89 @@ model Notification {
 
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+enum Market {
+  new
+  used
+}
+
+enum ListingType {
+  photo
+  reel
+  auction
+}
+
+enum ItemCondition {
+  excellent
+  very_good
+  good
+  needs_repair
+}
+
+enum ListingStatus {
+  active
+  hidden // أخفته الإدارة
+  deleted // حذفه البائع
+}
+
+model Listing {
+  id              String         @id @default(uuid()) @db.Uuid
+  sellerId        String         @map("seller_id") @db.Uuid
+  categoryId      String         @map("category_id") @db.Uuid
+  market          Market
+  listingType     ListingType    @default(photo) @map("listing_type")
+  title           String
+  description     String
+  // 3 خانات عشرية عشان تمشي مع أي عملة. العملة نفسها إعداد للمنصة.
+  price           Decimal        @db.Decimal(14, 3)
+  // إجباري للمستعمل، وفاضي للجديد.
+  condition       ItemCondition?
+  attributes      Json           @default("{}")
+  city            String
+  quantity        Int            @default(1)
+  deliveryEnabled Boolean        @default(true) @map("delivery_enabled")
+  status          ListingStatus  @default(active)
+  hiddenReason    String?        @map("hidden_reason")
+  // نص مطبَّع للبحث بالعربي (انظر common/arabic.ts).
+  searchText      String         @map("search_text")
+  cityNorm        String         @map("city_norm")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  seller    User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  category  Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  media     ListingMedia[]
+  favorites Favorite[]
+
+  @@index([status, market, createdAt])
+  @@index([categoryId])
+  @@index([sellerId])
+  @@map("listings")
+}
+
+model ListingMedia {
+  id        String @id @default(uuid()) @db.Uuid
+  listingId String @map("listing_id") @db.Uuid
+  uploadId  String @unique @map("upload_id") @db.Uuid
+  type      String @default("image") // image | video (الريلز لاحقاً)
+  order     Int    @default(0)
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  upload  Upload  @relation(fields: [uploadId], references: [id], onDelete: Restrict)
+
+  @@index([listingId, order])
+  @@map("listing_media")
+}
+
+model Favorite {
+  userId    String   @map("user_id") @db.Uuid
+  listingId String   @map("listing_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@id([userId, listingId])
+  @@map("favorites")
 }

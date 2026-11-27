@@ -168,7 +168,9 @@ export class SellersService {
       const app = await tx.sellerApplication.findUniqueOrThrow({ where: { id } });
       await tx.user.update({
         where: { id: app.userId },
-        data: decision.approve ? { role: 'seller', sellerStatus: 'approved' } : { sellerStatus: 'rejected' },
+        data: decision.approve
+          ? { role: 'seller', sellerStatus: 'approved', businessName: app.businessName }
+          : { sellerStatus: 'rejected' },
       });
       await this.notifications.notify(
         app.userId,

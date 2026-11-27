@@ -8,6 +8,7 @@ export function toUserDto(user: DbUser): User {
     name: user.name,
     role: user.role,
     sellerStatus: user.sellerStatus,
+    businessName: user.businessName,
     locale: user.locale,
     isActive: user.isActive,
     createdAt: user.createdAt.toISOString(),
