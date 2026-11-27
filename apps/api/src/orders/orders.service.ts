@@ -198,8 +198,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         // Delivery is priced from the seller's pickup point to the buyer's address.
         if (!pickup) throw invalid('This seller has no pickup location yet');
         km = Math.round(distanceKm(pickup, address) * 10) / 10;
-        fee = deliveryFee(km, settings.deliveryBaseFee, settings.deliveryFeePerKm);
+        // Either one fixed price, or a base plus a rate per kilometre.
+        fee =
+          settings.deliveryFeeMode === 'fixed'
+            ? money(new Prisma.Decimal(settings.deliveryFixedFee))
+            : deliveryFee(km, settings.deliveryBaseFee, settings.deliveryFeePerKm);
       }
+      // A seller's own commission rate, when the admin team set one, replaces the general rate.
+      const commissionPercent = seller.commissionPercent?.toNumber() ?? settings.commissionPercent;
       orders.push({
         sellerId: group.sellerId,
         sellerName: seller.businessName ?? seller.name ?? '',
@@ -208,12 +214,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         pickup,
         items: group.items,
         depositPercent: settings.depositPercent,
-        commissionPercent: settings.commissionPercent,
+        commissionPercent,
         amounts: orderAmounts({
           itemsTotal: group.items.reduce((sum, i) => sum.add(i.lineTotal), new Prisma.Decimal(0)),
           deliveryFee: fee,
           depositPercent: settings.depositPercent,
-          commissionPercent: settings.commissionPercent,
+          commissionPercent,
         }),
       });
     }

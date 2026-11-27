@@ -139,6 +139,53 @@ describe('Cart, orders, deposit and payments', () => {
       expect((await order(o.id, seller).catch(() => null))).toBeNull();
     });
 
+    it('charges one fixed delivery fee, whatever the distance, when the admin team chooses that', async () => {
+      await t.http().patch('/admin/settings').set(admin.auth).send({ deliveryFeeMode: 'fixed', deliveryFixedFee: 2.5 }).expect(200);
+      const l = await listing();
+      const far = (await t.http().post('/addresses').set(buyer.auth).send({ ...HOME, label: 'إربد', lat: 32.5556, lng: 35.85 }).expect(201)).body.id;
+      for (const address of [addressId, far]) {
+        const quote = (await t.http().post('/checkout/quote').set(buyer.auth).send({ items: [{ listingId: l.id, quantity: 1 }], addressId: address }).expect(200)).body;
+        expect(quote.orders[0]).toMatchObject({ deliveryFee: '2.500', remainingAmount: '92.500' });
+      }
+      expect((await t.http().get('/settings').expect(200)).body.deliveryFeeMode).toBe('fixed');
+      // Back to pricing by distance.
+      await t.http().patch('/admin/settings').set(admin.auth).send({ deliveryFeeMode: 'distance' }).expect(200);
+      const quote = (await t.http().post('/checkout/quote').set(buyer.auth).send({ items: [{ listingId: l.id, quantity: 1 }], addressId: far }).expect(200)).body;
+      expect(Number(quote.orders[0].deliveryFee)).toBeGreaterThan(15);
+      expect((await t.http().patch('/admin/settings').set(admin.auth).send({ deliveryFeeMode: 'free' })).status).toBe(400);
+    });
+
+    it("uses a seller's own commission rate when one is set, and the general rate otherwise", async () => {
+      await t.http().patch('/admin/settings').set(admin.auth).send({ commissionPercent: 5 }).expect(200);
+      const other = await makeSeller('+962790000075', 'متجر ثاني');
+      const setRate = (id: string, percent: number | null) => t.http().patch(`/admin/sellers/${id}/commission`).set(admin.auth).send({ percent });
+      expect((await setRate(seller.id, 12).expect(200)).body.commissionPercent).toBe(12);
+
+      const [mine, theirs] = [await listing(), await listing({ title: 'كنبة زاوية مودرن', description: 'كنبة زاوية قماش تركي لون بيج.' }, other)];
+      const orders = (await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: mine.id, quantity: 1 }, { listingId: theirs.id, quantity: 1 }], addressId }).expect(201)).body;
+      for (const o of orders) await act(buyer, o.id, 'pay-deposit').expect(200);
+      expect(await order(orders[0].id, seller)).toMatchObject({ commissionAmount: '12.000', sellerPayout: '88.000' });
+      expect(await order(orders[1].id, other)).toMatchObject({ commissionAmount: '5.000', sellerPayout: '95.000' });
+
+      // Changing or clearing the rate affects new orders only.
+      await setRate(seller.id, null).expect(200);
+      expect(await order(orders[0].id, seller)).toMatchObject({ commissionAmount: '12.000' });
+      const next = (await place((await listing()).id)).body[0];
+      await act(buyer, next.id, 'pay-deposit').expect(200);
+      expect((await order(next.id, seller)).commissionAmount).toBe('5.000');
+    });
+
+    it('lets only admins set a seller commission, within limits, and only for sellers', async () => {
+      const url = `/admin/sellers/${seller.id}/commission`;
+      await t.http().patch(url).set(seller.auth).send({ percent: 0 }).expect(403);
+      await t.http().patch(url).set(admin.auth).send({ percent: 60 }).expect(400);
+      await t.http().patch(url).set(admin.auth).send({ percent: -1 }).expect(400);
+      await t.http().patch(url).set(admin.auth).send({}).expect(400);
+      await t.http().patch(`/admin/sellers/${buyer.id}/commission`).set(admin.auth).send({ percent: 5 }).expect(404);
+      // 0% is a real rate, different from "use the general one".
+      expect((await t.http().patch(url).set(admin.auth).send({ percent: 0 }).expect(200)).body.commissionPercent).toBe(0);
+    });
+
     it('rejects settings that make no sense', async () => {
       for (const bad of [{ depositPercent: 0 }, { depositPercent: 101 }, { commissionPercent: -1 }, { commissionPercent: 80 }, { deliveryFeePerKm: -0.1 }]) {
         expect((await t.http().patch('/admin/settings').set(admin.auth).send(bad)).body.code).toBe('settings_invalid');

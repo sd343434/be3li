@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { IsNumber, IsOptional, IsString, Length } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, Length } from 'class-validator';
 import { Public, Roles } from '../auth/decorators';
 import { SettingsService } from './settings.service';
 
@@ -18,6 +18,12 @@ class UpdateSettingsDto {
 
   @IsOptional() @IsNumber()
   deliveryFeePerKm?: number;
+
+  @IsOptional() @IsIn(['distance', 'fixed'])
+  deliveryFeeMode?: 'distance' | 'fixed';
+
+  @IsOptional() @IsNumber()
+  deliveryFixedFee?: number;
 }
 
 @Controller()

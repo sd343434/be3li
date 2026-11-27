@@ -11,6 +11,8 @@ interface PlatformValue {
   /** Bumped when favorites change, so lists can refresh. */
   favoritesVersion: number;
   depositPercent: number;
+  /** Label for a delivery fee: with the distance when it is priced by distance. */
+  deliveryLabel(km: number | null): string;
   /** Number of lines in the cart, for the badge. */
   cartCount: number;
   refreshCart(): Promise<void>;
@@ -24,10 +26,11 @@ const PlatformContext = createContext<PlatformValue | null>(null);
 /** Things every screen shares: categories, currency and the user's favorites. */
 export function PlatformProvider({ children }: { children: ReactNode }) {
   const { api, status } = useAuth();
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [currency, setCurrency] = useState<string | null>(null);
   const [depositPercent, setDepositPercent] = useState(10);
+  const [feeMode, setFeeMode] = useState<'distance' | 'fixed'>('distance');
   const [cartCount, setCartCount] = useState(0);
   const [checkoutItems, setCheckoutItems] = useState<OrderItemInput[]>([]);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
@@ -40,6 +43,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       .then((s) => {
         setCurrency(s.currency);
         setDepositPercent(s.depositPercent);
+        setFeeMode(s.deliveryFeeMode);
       })
       .catch(() => undefined);
   }, [api]);
@@ -92,12 +96,13 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       toggleFavorite,
       favoritesVersion,
       depositPercent,
+      deliveryLabel: (km) => (feeMode === 'fixed' || km === null ? t('checkout.deliveryFeeFixed') : t('checkout.deliveryFee', { km })),
       cartCount,
       refreshCart,
       checkoutItems,
       setCheckoutItems,
     }),
-    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, cartCount, refreshCart, checkoutItems],
+    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, feeMode, t, cartCount, refreshCart, checkoutItems],
   );
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }

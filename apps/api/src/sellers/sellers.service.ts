@@ -206,4 +206,11 @@ export class SellersService {
       return toUserDto(await tx.user.findUniqueOrThrow({ where: { id: userId } }));
     });
   }
+
+  /** Sets a seller's own commission rate, or clears it so the general rate applies. New orders only. */
+  async setCommission(userId: string, percent: number | null) {
+    const updated = await this.prisma.user.updateMany({ where: { id: userId, role: 'seller' }, data: { commissionPercent: percent } });
+    if (updated.count === 0) throw new ApiError(404, 'not_found', 'Seller not found');
+    return toUserDto(await this.prisma.user.findUniqueOrThrow({ where: { id: userId } }));
+  }
 }

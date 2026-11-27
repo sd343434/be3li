@@ -65,6 +65,14 @@ export default function UsersPage() {
   const update = (target: User, patch: { isActive?: boolean; role?: 'buyer' | 'admin' }) =>
     act(target, () => api.admin.updateUser(target.id, patch));
 
+  function commission(target: User) {
+    const answer = window.prompt(t('admin.sellerCommissionPrompt'), target.commissionPercent === null ? '' : String(target.commissionPercent));
+    if (answer === null) return;
+    const percent = answer.trim() === '' ? null : Number(answer);
+    if (percent !== null && (!Number.isFinite(percent) || percent < 0 || percent > 50)) return setError('error.validation_failed');
+    void act(target, () => api.admin.setSellerCommission(target.id, percent));
+  }
+
   function suspend(target: User) {
     // The reason is sent to the seller, so it is required.
     const reason = window.prompt(t('admin.suspendReason'))?.trim();
@@ -176,6 +184,11 @@ export default function UsersPage() {
                           >
                             {t(u.isActive ? 'admin.disable' : 'admin.enable')}
                           </button>
+                          {u.role === 'seller' ? (
+                            <button type="button" className="btn btn-small btn-outline" disabled={busy} onClick={() => commission(u)}>
+                              {u.commissionPercent === null ? t('admin.sellerCommissionDefault') : t('admin.sellerCommission', { percent: u.commissionPercent })}
+                            </button>
+                          ) : null}
                           {u.role === 'seller' && u.sellerStatus === 'approved' ? (
                             <button type="button" className="btn btn-small btn-outline" disabled={busy} onClick={() => suspend(u)}>
                               {t('admin.suspendSeller')}

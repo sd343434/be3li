@@ -324,6 +324,9 @@ export function createApiClient(options: ApiClientOptions) {
       suspendSeller: (userId: string, reason: string) =>
         post<User>(`/admin/sellers/${userId}/suspend`, { reason }),
       reinstateSeller: (userId: string) => post<User>(`/admin/sellers/${userId}/reinstate`),
+      /** A seller's own commission rate; null goes back to the general rate. */
+      setSellerCommission: (userId: string, percent: number | null) =>
+        patch<User>(`/admin/sellers/${userId}/commission`, { percent }),
 
       listCategories: () => authed<CategoryNode[]>('/admin/categories'),
       createCategory: (input: CategoryInput) => post<Category>('/admin/categories', input),

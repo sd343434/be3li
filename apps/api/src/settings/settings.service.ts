@@ -18,8 +18,10 @@ export const DEFAULT_SETTINGS: AdminSettings = {
   currency: 'JOD',
   depositPercent: 10,
   commissionPercent: 0,
+  deliveryFeeMode: 'distance',
   deliveryBaseFee: 1.5,
   deliveryFeePerKm: 0.25,
+  deliveryFixedFee: 2,
 };
 
 const KEYS: Record<keyof AdminSettings, string> = {
@@ -28,7 +30,11 @@ const KEYS: Record<keyof AdminSettings, string> = {
   commissionPercent: 'commission_percent',
   deliveryBaseFee: 'delivery_base_fee',
   deliveryFeePerKm: 'delivery_fee_per_km',
+  deliveryFeeMode: 'delivery_fee_mode',
+  deliveryFixedFee: 'delivery_fixed_fee',
 };
+
+type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode'>;
 
 const invalid = (message: string) => new ApiError(400, 'settings_invalid', message);
 
@@ -40,7 +46,7 @@ export class SettingsService {
   async all(): Promise<AdminSettings> {
     const rows = await this.prisma.setting.findMany({ where: { key: { in: Object.values(KEYS) } } });
     const stored = new Map(rows.map((r) => [r.key, r.value]));
-    const number = (name: Exclude<keyof AdminSettings, 'currency'>) => {
+    const number = (name: NumericSetting) => {
       const value = stored.get(KEYS[name]);
       return typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_SETTINGS[name];
     };
@@ -51,12 +57,14 @@ export class SettingsService {
       commissionPercent: number('commissionPercent'),
       deliveryBaseFee: number('deliveryBaseFee'),
       deliveryFeePerKm: number('deliveryFeePerKm'),
+      deliveryFeeMode: stored.get(KEYS.deliveryFeeMode) === 'fixed' ? 'fixed' : 'distance',
+      deliveryFixedFee: number('deliveryFixedFee'),
     };
   }
 
   async publicSettings(): Promise<PublicSettings> {
-    const { currency, depositPercent } = await this.all();
-    return { currency, depositPercent };
+    const { currency, depositPercent, deliveryFeeMode } = await this.all();
+    return { currency, depositPercent, deliveryFeeMode };
   }
 
   async update(input: Partial<AdminSettings>): Promise<AdminSettings> {
@@ -74,7 +82,7 @@ export class SettingsService {
       changes.push([KEYS.currency, code]);
     }
 
-    const range = (name: Exclude<keyof AdminSettings, 'currency'>, min: number, max: number) => {
+    const range = (name: NumericSetting, min: number, max: number) => {
       const value = input[name];
       if (value === undefined) return;
       if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
@@ -87,6 +95,12 @@ export class SettingsService {
     range('commissionPercent', 0, 50);
     range('deliveryBaseFee', 0, 1000);
     range('deliveryFeePerKm', 0, 100);
+    range('deliveryFixedFee', 0, 1000);
+
+    if (input.deliveryFeeMode !== undefined) {
+      if (input.deliveryFeeMode !== 'distance' && input.deliveryFeeMode !== 'fixed') throw invalid('Unknown delivery fee mode');
+      changes.push([KEYS.deliveryFeeMode, input.deliveryFeeMode]);
+    }
 
     await this.prisma.$transaction(
       changes.map(([key, value]) => this.prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } })),

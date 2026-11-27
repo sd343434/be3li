@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -6,12 +6,15 @@ import {
   IsInt,
   IsLatitude,
   IsLongitude,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Length,
+  Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import type { ApplicationStatus } from '@be3li/shared';
 import { CurrentUser, Roles } from '../auth/decorators';
@@ -54,6 +57,12 @@ class ApplyDto {
 class ReasonDto {
   @IsString() @trim() @Length(5, 500)
   reason!: string;
+}
+
+class CommissionDto {
+  // null clears the seller's own rate.
+  @ValidateIf((_, v) => v !== null) @IsNumber() @Min(0) @Max(50)
+  percent!: number | null;
 }
 
 class ListQuery {
@@ -117,5 +126,10 @@ export class AdminSellersController {
   @HttpCode(200)
   reinstate(@Param('userId', new ParseUUIDPipe()) userId: string) {
     return this.sellers.setSuspended(userId, false);
+  }
+
+  @Patch('sellers/:userId/commission')
+  commission(@Param('userId', new ParseUUIDPipe()) userId: string, @Body() dto: CommissionDto) {
+    return this.sellers.setCommission(userId, dto.percent);
   }
 }

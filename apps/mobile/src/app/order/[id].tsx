@@ -17,7 +17,7 @@ export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, locale } = useI18n();
   const { api, user, status } = useAuth();
-  const { price } = usePlatform();
+  const { price, deliveryLabel } = usePlatform();
   const [order, setOrder] = useState<Order | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
@@ -106,7 +106,7 @@ export default function OrderScreen() {
 
       <View style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
         <MoneyRow label={t('checkout.items')} value={price(order.itemsTotal)} />
-        {order.delivery ? <MoneyRow label={t('checkout.deliveryFee', { km: order.distanceKm ?? 0 })} value={price(order.deliveryFee)} /> : null}
+        {order.delivery ? <MoneyRow label={deliveryLabel(order.distanceKm)} value={price(order.deliveryFee)} /> : null}
         <MoneyRow label={t('orders.deposit', { percent: order.depositPercent })} value={price(order.depositAmount)} />
         <MoneyRow testID="order-remaining" strong label={t(order.remainingPaidVia === 'online' ? 'orders.remainingPaidOnline' : order.remainingPaidVia === 'cod' ? 'orders.remainingPaidCod' : 'orders.remaining')} value={price(order.remainingAmount)} />
         {isSeller && order.sellerPayout ? (

@@ -13,6 +13,8 @@ export interface User {
   sellerStatus: SellerStatus;
   /** Shop name, set once the seller is approved. */
   businessName: string | null;
+  /** A seller's own commission rate; null means the platform's general rate. */
+  commissionPercent: number | null;
   locale: Locale;
   isActive: boolean;
   createdAt: string;
@@ -307,15 +309,19 @@ export interface PublicSettings {
   currency: string;
   /** Deposit paid online to confirm an order, as a percentage of the item price. */
   depositPercent: number;
+  /** How delivery is priced: by distance, or one fixed fee. */
+  deliveryFeeMode: 'distance' | 'fixed';
 }
 
 /** Everything the admin team can tune without a code change. */
 export interface AdminSettings extends PublicSettings {
-  /** Share of the item price the platform keeps on a completed sale. */
+  /** Share of the item price the platform keeps on a completed sale, unless a seller has their own rate. */
   commissionPercent: number;
-  /** Delivery fee = base + perKm × distance, paid by the buyer. */
+  /** By distance: fee = base + perKm × distance. Paid by the buyer. */
   deliveryBaseFee: number;
   deliveryFeePerKm: number;
+  /** Fixed mode: this fee for every delivery. */
+  deliveryFixedFee: number;
 }
 
 export interface AddressInput {

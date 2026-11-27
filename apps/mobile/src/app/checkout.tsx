@@ -12,7 +12,7 @@ import { usePlatform } from '../features/platform';
 export default function CheckoutScreen() {
   const { t } = useI18n();
   const { api } = useAuth();
-  const { price, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
+  const { price, deliveryLabel, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
   const router = useRouter();
   const [addressId, setAddressId] = useState<string | null>(null);
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
@@ -80,7 +80,7 @@ export default function CheckoutScreen() {
               ))}
               {order.delivery ? (
                 <>
-                  <MoneyRow testID="delivery-fee" label={t('checkout.deliveryFee', { km: order.distanceKm ?? 0 })} value={price(order.deliveryFee)} />
+                  <MoneyRow testID="delivery-fee" label={deliveryLabel(order.distanceKm)} value={price(order.deliveryFee)} />
                   {order.items.length > 1 ? <AppText variant="muted" style={{ fontSize: 13 }}>{t('checkout.oneDelivery')}</AppText> : null}
                 </>
               ) : (

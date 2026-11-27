@@ -6,11 +6,23 @@ import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
 type Draft = Record<keyof AdminSettings, string>;
-const NUMBERS: { key: Exclude<keyof AdminSettings, 'currency'>; label: MessageKey; step: string }[] = [
+type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode'>;
+interface NumberField {
+  key: NumberKey;
+  label: MessageKey;
+  step: string;
+  hint?: MessageKey;
+  /** Shown only for this way of pricing delivery. */
+  mode?: AdminSettings['deliveryFeeMode'];
+}
+const NUMBERS: NumberField[] = [
   { key: 'depositPercent', label: 'admin.depositPercent', step: '0.5' },
-  { key: 'commissionPercent', label: 'admin.commissionPercent', step: '0.5' },
-  { key: 'deliveryBaseFee', label: 'admin.deliveryBaseFee', step: '0.05' },
-  { key: 'deliveryFeePerKm', label: 'admin.deliveryFeePerKm', step: '0.05' },
+  { key: 'commissionPercent', label: 'admin.commissionPercent', step: '0.5', hint: 'admin.commissionNote' },
+];
+const DELIVERY: NumberField[] = [
+  { key: 'deliveryBaseFee', label: 'admin.deliveryBaseFee', step: '0.05', mode: 'distance' },
+  { key: 'deliveryFeePerKm', label: 'admin.deliveryFeePerKm', step: '0.05', mode: 'distance' },
+  { key: 'deliveryFixedFee', label: 'admin.deliveryFixedFee', step: '0.05', mode: 'fixed' },
 ];
 
 /** العملة، العربون، العمولة، ورسوم التوصيل — بدون تحديث للكود. */
@@ -28,6 +40,8 @@ export default function SettingsPage() {
     commissionPercent: String(s.commissionPercent),
     deliveryBaseFee: String(s.deliveryBaseFee),
     deliveryFeePerKm: String(s.deliveryFeePerKm),
+    deliveryFeeMode: s.deliveryFeeMode,
+    deliveryFixedFee: String(s.deliveryFixedFee),
   });
 
   useEffect(() => {
@@ -47,6 +61,8 @@ export default function SettingsPage() {
         commissionPercent: Number(draft.commissionPercent),
         deliveryBaseFee: Number(draft.deliveryBaseFee),
         deliveryFeePerKm: Number(draft.deliveryFeePerKm),
+        deliveryFeeMode: draft.deliveryFeeMode === 'fixed' ? 'fixed' : 'distance',
+        deliveryFixedFee: Number(draft.deliveryFixedFee),
       });
       setDraft(toDraft(next));
       setSaved(true);
@@ -57,7 +73,17 @@ export default function SettingsPage() {
     }
   }
 
-  const example = draft ? Number(draft.deliveryBaseFee) + Number(draft.deliveryFeePerKm) * 10 : 0;
+  const fixed = draft?.deliveryFeeMode === 'fixed';
+  const example = !draft ? 0 : fixed ? Number(draft.deliveryFixedFee) : Number(draft.deliveryBaseFee) + Number(draft.deliveryFeePerKm) * 10;
+
+  const numberField = (field: NumberField) =>
+    draft ? (
+      <div className="field" key={field.key}>
+        <label htmlFor={field.key}>{t(field.label)}</label>
+        <input id={field.key} className="input ltr" style={{ textAlign: 'start' }} type="number" min={0} step={field.step} value={draft[field.key]} onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })} required />
+        {field.hint ? <span className="hint">{t(field.hint)}</span> : null}
+      </div>
+    ) : null;
 
   return (
     <AdminShell>
@@ -72,12 +98,15 @@ export default function SettingsPage() {
             <input id="currency" className="input ltr" style={{ textAlign: 'start', textTransform: 'uppercase' }} maxLength={3} value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })} required />
             <span className="hint">{t('admin.currencyHint')}</span>
           </div>
-          {NUMBERS.map((field) => (
-            <div className="field" key={field.key}>
-              <label htmlFor={field.key}>{t(field.label)}</label>
-              <input id={field.key} className="input ltr" style={{ textAlign: 'start' }} type="number" min={0} step={field.step} value={draft[field.key]} onChange={(e) => setDraft({ ...draft, [field.key]: e.target.value })} required />
-            </div>
-          ))}
+          {NUMBERS.map(numberField)}
+          <div className="field">
+            <label htmlFor="deliveryFeeMode">{t('admin.deliveryFeeMode')}</label>
+            <select id="deliveryFeeMode" className="input" value={draft.deliveryFeeMode} onChange={(e) => setDraft({ ...draft, deliveryFeeMode: e.target.value })}>
+              <option value="distance">{t('admin.deliveryModeDistance')}</option>
+              <option value="fixed">{t('admin.deliveryModeFixed')}</option>
+            </select>
+          </div>
+          {DELIVERY.filter((field) => field.mode === (fixed ? 'fixed' : 'distance')).map(numberField)}
           <span className="hint" data-testid="delivery-example">
             {t('admin.deliveryExample', { fee: formatPrice(Number.isFinite(example) ? example : 0, draft.currency.trim().toUpperCase() || null, locale) })}
           </span>
