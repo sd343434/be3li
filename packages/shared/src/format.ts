@@ -4,7 +4,7 @@ import type { Locale } from './types';
  * Formats a decimal price string for display. With no currency set yet, only
  * the number is shown. Digits stay Latin in Arabic, as elsewhere in the app.
  */
-export function formatPrice(price: string | number, currency: string | null, locale: Locale): string {
+export function formatPrice(price: string | number, currency: string | null | undefined, locale: Locale): string {
   const value = Number(price);
   if (!Number.isFinite(value)) return String(price);
   const lang = locale === 'ar' ? 'ar-u-nu-latn' : 'en';

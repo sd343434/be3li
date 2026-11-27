@@ -9,6 +9,9 @@ import { HealthController } from './health.controller';
 import { ListingsController } from './listings/listings.controller';
 import { ListingsService } from './listings/listings.service';
 import { NotificationsModule } from './notifications/notifications.module';
+import { OrdersController } from './orders/orders.controller';
+import { OrdersService } from './orders/orders.service';
+import { MockPaymentProvider, PAYMENT_PROVIDER } from './payments/payment.provider';
 import { PrismaModule } from './prisma/prisma.module';
 import { AdminSellersController, SellerController } from './sellers/sellers.controller';
 import { SellersService } from './sellers/sellers.service';
@@ -33,7 +36,15 @@ import { UsersController } from './users/users.controller';
     AdminCategoriesController,
     ListingsController,
     SettingsController,
+    OrdersController,
   ],
-  providers: [SellersService, CategoriesService, ListingsService, SettingsService],
+  providers: [
+    SellersService,
+    CategoriesService,
+    ListingsService,
+    SettingsService,
+    OrdersService,
+    { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
+  ],
 })
 export class AppModule {}

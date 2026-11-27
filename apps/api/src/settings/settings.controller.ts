@@ -1,13 +1,23 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { IsString, Length, ValidateIf } from 'class-validator';
+import { IsNumber, IsOptional, IsString, Length } from 'class-validator';
 import { Public, Roles } from '../auth/decorators';
 import { SettingsService } from './settings.service';
 
 class UpdateSettingsDto {
-  @ValidateIf((_, v) => v !== null)
-  @IsString()
-  @Length(3, 3)
-  currency!: string | null;
+  @IsOptional() @IsString() @Length(3, 3)
+  currency?: string;
+
+  @IsOptional() @IsNumber()
+  depositPercent?: number;
+
+  @IsOptional() @IsNumber()
+  commissionPercent?: number;
+
+  @IsOptional() @IsNumber()
+  deliveryBaseFee?: number;
+
+  @IsOptional() @IsNumber()
+  deliveryFeePerKm?: number;
 }
 
 @Controller()
@@ -21,8 +31,14 @@ export class SettingsController {
   }
 
   @Roles('admin')
+  @Get('admin/settings')
+  all() {
+    return this.settings.all();
+  }
+
+  @Roles('admin')
   @Patch('admin/settings')
   update(@Body() dto: UpdateSettingsDto) {
-    return this.settings.setCurrency(dto.currency);
+    return this.settings.update(dto);
   }
 }

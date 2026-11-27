@@ -23,18 +23,22 @@ const MAX_IMAGES = 10;
 type WithCard = DbListing & { media: ListingMedia[]; category: Category };
 type WithDetail = WithCard & { seller: User; category: Category & { parent: Category | null } };
 
-const cardInclude = { media: { orderBy: { order: 'asc' as const } }, category: true };
+export const cardInclude = { media: { orderBy: { order: 'asc' as const } }, category: true };
 
 /** A listing the public can see: active, from a seller in good standing. */
 const PUBLIC: Prisma.ListingWhereInput = {
   status: 'active',
+  // Sold-out listings leave the market until stock is added again.
+  quantity: { gt: 0 },
   seller: { role: 'seller', sellerStatus: 'approved', isActive: true },
   category: { isActive: true, OR: [{ parentId: null }, { parent: { isActive: true } }] },
 };
 
+export const PUBLIC_LISTING = PUBLIC;
+
 const invalid = (message: string) => new ApiError(400, 'listing_invalid', message);
 
-function toCard(l: WithCard): ListingCard {
+export function toCard(l: WithCard): ListingCard {
   return {
     id: l.id,
     title: l.title,

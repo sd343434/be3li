@@ -1,5 +1,13 @@
 import type {
+  Address,
+  AddressInput,
   AdminListing,
+  AdminSettings,
+  CartLine,
+  CheckoutQuote,
+  Order,
+  OrderItemInput,
+  OrderStatus,
   AdminSellerApplication,
   AdminStats,
   ApiErrorBody,
@@ -223,6 +231,37 @@ export function createApiClient(options: ApiClientOptions) {
       mine: () => authed<ListingCard[]>('/seller/listings'),
     },
 
+    addresses: {
+      list: () => authed<Address[]>('/addresses'),
+      create: (input: AddressInput) => post<Address>('/addresses', input),
+      remove: (id: string) => authed<void>(`/addresses/${id}`, { method: 'DELETE' }),
+    },
+
+    cart: {
+      list: () => authed<CartLine[]>('/cart'),
+      set: (listingId: string, quantity: number) =>
+        authed<void>(`/cart/${listingId}`, { method: 'PUT', body: JSON.stringify({ quantity }) }),
+      remove: (listingId: string) => authed<void>(`/cart/${listingId}`, { method: 'DELETE' }),
+    },
+
+    orders: {
+      /** Prices an order before it is placed: delivery fee, deposit now, remaining later. */
+      quote: (items: OrderItemInput[], addressId: string) => post<CheckoutQuote>('/checkout/quote', { items, addressId }),
+      /** Places one order per item, each waiting for its deposit. */
+      place: (items: OrderItemInput[], addressId: string) => post<Order[]>('/orders', { items, addressId }),
+      payDeposit: (id: string) => post<Order>(`/orders/${id}/pay-deposit`),
+      payRemaining: (id: string) => post<Order>(`/orders/${id}/pay-remaining`),
+      mine: () => authed<Order[]>('/orders'),
+      selling: () => authed<Order[]>('/seller/orders'),
+      get: (id: string) => authed<Order>(`/orders/${id}`),
+      cancel: (id: string, reason: string) => post<Order>(`/orders/${id}/cancel`, { reason }),
+      sellerConfirm: (id: string) => post<Order>(`/orders/${id}/seller-confirm`),
+      handOver: (id: string) => post<Order>(`/orders/${id}/hand-over`),
+      /** «استلمت الطلب كما كان موضّح بالإعلان» — releases the money to the seller. */
+      confirmReceived: (id: string) => post<Order>(`/orders/${id}/confirm-received`),
+      reportIssue: (id: string, reason: string) => post<Order>(`/orders/${id}/report-issue`, { reason }),
+    },
+
     favorites: {
       list: () => authed<ListingCard[]>('/favorites'),
       ids: () => authed<string[]>('/favorites/ids'),
@@ -261,7 +300,17 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
-      updateSettings: (input: { currency: string | null }) => patch<PublicSettings>('/admin/settings', input),
+      getSettings: () => authed<AdminSettings>('/admin/settings'),
+      updateSettings: (input: Partial<AdminSettings>) => patch<AdminSettings>('/admin/settings', input),
+      listOrders: (query: { status?: OrderStatus | 'issues'; page?: number } = {}) => {
+        const params = new URLSearchParams();
+        for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));
+        return authed<{ items: Order[]; total: number }>(`/admin/orders?${params}`);
+      },
+      advanceOrder: (id: string, status: 'picked_up' | 'out_for_delivery' | 'delivered') =>
+        post<Order>(`/admin/orders/${id}/advance`, { status }),
+      resolveOrder: (id: string, input: { outcome: 'completed' | 'returned' | 'cancelled'; reason: string }) =>
+        post<Order>(`/admin/orders/${id}/resolve`, input),
       stats: () => authed<AdminStats>('/admin/stats'),
       listApplications: (status: ApplicationStatus = 'pending', page = 1) =>
         authed<{ items: AdminSellerApplication[]; total: number }>(

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PublicSettings } from '@be3li/shared';
+import type { AdminSettings, PublicSettings } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { normalizeArabic } from '../common/arabic';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,40 +13,91 @@ export const DEFAULT_BANNED_WORDS = [
   'restaurant', 'pizza', 'burger', 'shawarma', 'catering',
 ];
 
+/** Values used until the admin team sets their own. */
+export const DEFAULT_SETTINGS: AdminSettings = {
+  currency: 'JOD',
+  depositPercent: 10,
+  commissionPercent: 0,
+  deliveryBaseFee: 1.5,
+  deliveryFeePerKm: 0.25,
+};
+
+const KEYS: Record<keyof AdminSettings, string> = {
+  currency: 'currency',
+  depositPercent: 'deposit_percent',
+  commissionPercent: 'commission_percent',
+  deliveryBaseFee: 'delivery_base_fee',
+  deliveryFeePerKm: 'delivery_fee_per_km',
+};
+
+const invalid = (message: string) => new ApiError(400, 'settings_invalid', message);
+
 /** Platform settings stored in the database, so they change without a deploy. */
 @Injectable()
 export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async read<T>(key: string): Promise<T | undefined> {
-    const row = await this.prisma.setting.findUnique({ where: { key } });
-    return row?.value as T | undefined;
+  async all(): Promise<AdminSettings> {
+    const rows = await this.prisma.setting.findMany({ where: { key: { in: Object.values(KEYS) } } });
+    const stored = new Map(rows.map((r) => [r.key, r.value]));
+    const number = (name: Exclude<keyof AdminSettings, 'currency'>) => {
+      const value = stored.get(KEYS[name]);
+      return typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_SETTINGS[name];
+    };
+    const currency = stored.get(KEYS.currency);
+    return {
+      currency: typeof currency === 'string' ? currency : DEFAULT_SETTINGS.currency,
+      depositPercent: number('depositPercent'),
+      commissionPercent: number('commissionPercent'),
+      deliveryBaseFee: number('deliveryBaseFee'),
+      deliveryFeePerKm: number('deliveryFeePerKm'),
+    };
   }
 
   async publicSettings(): Promise<PublicSettings> {
-    return { currency: (await this.read<string>('currency')) ?? null };
+    const { currency, depositPercent } = await this.all();
+    return { currency, depositPercent };
   }
 
-  async setCurrency(currency: string | null): Promise<PublicSettings> {
-    if (currency === null) {
-      await this.prisma.setting.deleteMany({ where: { key: 'currency' } });
-      return this.publicSettings();
+  async update(input: Partial<AdminSettings>): Promise<AdminSettings> {
+    const changes: [string, string | number][] = [];
+
+    if (input.currency !== undefined) {
+      const code = String(input.currency).trim().toUpperCase();
+      // Must be a currency code the apps can actually format.
+      try {
+        new Intl.NumberFormat('en', { style: 'currency', currency: code });
+      } catch {
+        throw invalid('Unknown currency code');
+      }
+      if (!/^[A-Z]{3}$/.test(code)) throw invalid('Unknown currency code');
+      changes.push([KEYS.currency, code]);
     }
-    const code = currency.trim().toUpperCase();
-    // Must be a currency code the apps can actually format.
-    try {
-      new Intl.NumberFormat('en', { style: 'currency', currency: code });
-    } catch {
-      throw new ApiError(400, 'settings_invalid', 'Unknown currency code');
-    }
-    if (!/^[A-Z]{3}$/.test(code)) throw new ApiError(400, 'settings_invalid', 'Unknown currency code');
-    await this.prisma.setting.upsert({ where: { key: 'currency' }, create: { key: 'currency', value: code }, update: { value: code } });
-    return this.publicSettings();
+
+    const range = (name: Exclude<keyof AdminSettings, 'currency'>, min: number, max: number) => {
+      const value = input[name];
+      if (value === undefined) return;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+        throw invalid(`${name} must be between ${min} and ${max}`);
+      }
+      changes.push([KEYS[name], value]);
+    };
+    // A deposit of 0% would confirm orders with no payment at all.
+    range('depositPercent', 1, 100);
+    range('commissionPercent', 0, 50);
+    range('deliveryBaseFee', 0, 1000);
+    range('deliveryFeePerKm', 0, 100);
+
+    await this.prisma.$transaction(
+      changes.map(([key, value]) => this.prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } })),
+    );
+    return this.all();
   }
 
   /** Returns the first banned word found in the text, or null. */
   async findBannedWord(text: string): Promise<string | null> {
-    const stored = await this.read<unknown>('banned_words');
+    const row = await this.prisma.setting.findUnique({ where: { key: 'banned_words' } });
+    const stored = row?.value;
     const words = Array.isArray(stored) ? stored.filter((w): w is string => typeof w === 'string') : DEFAULT_BANNED_WORDS;
     const haystack = ` ${normalizeArabic(text)} `;
     for (const word of words) {

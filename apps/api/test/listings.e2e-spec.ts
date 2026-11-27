@@ -364,14 +364,13 @@ describe('Photo listings, search and favorites', () => {
   });
 
   describe('platform settings', () => {
-    it('serves the currency publicly and lets only admins set a real one', async () => {
-      expect((await t.http().get('/settings').expect(200)).body).toEqual({ currency: null });
-      await t.http().patch('/admin/settings').set(seller.auth).send({ currency: 'JOD' }).expect(403);
-      expect((await t.http().patch('/admin/settings').set(admin.auth).send({ currency: 'jod' }).expect(200)).body).toEqual({ currency: 'JOD' });
-      expect((await t.http().get('/settings')).body.currency).toBe('JOD');
+    it('serves the currency publicly and lets only admins change it to a real one', async () => {
+      expect((await t.http().get('/settings').expect(200)).body).toEqual({ currency: 'JOD', depositPercent: 10 });
+      await t.http().patch('/admin/settings').set(seller.auth).send({ currency: 'USD' }).expect(403);
+      expect((await t.http().patch('/admin/settings').set(admin.auth).send({ currency: 'usd' }).expect(200)).body.currency).toBe('USD');
+      expect((await t.http().get('/settings')).body.currency).toBe('USD');
       expect((await t.http().patch('/admin/settings').set(admin.auth).send({ currency: 'ZZ1' })).body.code).toBe('settings_invalid');
-      await t.http().patch('/admin/settings').set(admin.auth).send({ currency: null }).expect(200);
-      expect((await t.http().get('/settings')).body.currency).toBeNull();
+      expect((await t.http().get('/settings')).body.currency).toBe('USD');
     });
 
     it('sets the shop name when a seller application is approved', async () => {

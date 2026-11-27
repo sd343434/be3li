@@ -49,6 +49,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (smsProvider === 'console') {
       throw new Error('SMS_PROVIDER=console is for development only; configure a real provider');
     }
+    if ((source.PAYMENT_PROVIDER ?? 'mock') === 'mock') {
+      throw new Error('PAYMENT_PROVIDER=mock moves no real money; configure a real gateway for production');
+    }
     if (/change-me/.test(jwtSecret) || /change-me/.test(otpPepper)) {
       throw new Error('JWT_SECRET / OTP_PEPPER still hold the example values');
     }

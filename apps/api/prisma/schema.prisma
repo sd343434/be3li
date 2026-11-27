@@ -2,6 +2,7 @@
 // المرحلة 1: المستخدمون، رموز OTP، الجلسات، إعدادات المنصة.
 // المرحلة 2: طلبات البائعين، الملفات المرفوعة، التصنيفات، الإشعارات.
 // المرحلة 3: الإعلانات بالصور، صورها، والمفضلة.
+// المرحلة 4: العناوين، السلة، الطلبات، والمدفوعات.
 // باقي الجداول (القسم 9 من وثيقة المنتج) تُضاف مع مرحلتها.
 
 generator client {
@@ -53,6 +54,10 @@ model User {
   notifications        Notification[]
   listings             Listing[]
   favorites            Favorite[]
+  addresses            Address[]
+  cartItems            CartItem[]
+  ordersBought         Order[]             @relation("buyer")
+  ordersSold           Order[]             @relation("seller")
 
   @@map("users")
 }
@@ -239,6 +244,8 @@ model Listing {
   category  Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   media     ListingMedia[]
   favorites Favorite[]
+  cartItems CartItem[]
+  orders    Order[]
 
   @@index([status, market, createdAt])
   @@index([categoryId])
@@ -270,4 +277,134 @@ model Favorite {
 
   @@id([userId, listingId])
   @@map("favorites")
+}
+
+// عنوان تسليم للمشتري. الإحداثيات لازمة لحساب رسوم التوصيل حسب المسافة.
+model Address {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  label     String
+  city      String
+  details   String
+  phone     String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+model CartItem {
+  userId    String   @map("user_id") @db.Uuid
+  listingId String   @map("listing_id") @db.Uuid
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@id([userId, listingId])
+  @@map("cart_items")
+}
+
+enum OrderStatus {
+  pending_deposit // بانتظار دفع العربون
+  deposit_paid // العربون مدفوع والطلب مثبّت
+  seller_confirmed // البائع أكّد جهوزية البضاعة
+  picked_up // استلمها المندوب من البائع
+  out_for_delivery // بالطريق للمشتري
+  delivered // تم التسليم وتحصيل المتبقي
+  completed // المشتري أكّد «استلمت الطلب كما بالإعلان» وانتقل المبلغ للبائع
+  cancelled
+  returned
+}
+
+// وين فلوس الطلب: محجوزة عند المنصة، انتقلت للبائع، أو رجعت للمشتري.
+enum FundsStatus {
+  none
+  held
+  released
+  refunded
+}
+
+// كل الأرقام المالية بتتثبّت على الطلب وقت إنشائه، فتغيير الإعدادات بعدين ما بيغيّر طلب قديم.
+model Order {
+  id                String      @id @default(uuid()) @db.Uuid
+  number            Int         @unique @default(autoincrement())
+  buyerId           String      @map("buyer_id") @db.Uuid
+  sellerId          String      @map("seller_id") @db.Uuid
+  listingId         String      @map("listing_id") @db.Uuid
+  listingTitle      String      @map("listing_title")
+  quantity          Int
+  unitPrice         Decimal     @map("unit_price") @db.Decimal(14, 3)
+  itemsTotal        Decimal     @map("items_total") @db.Decimal(14, 3)
+  // توصيل بيعلي: الرسوم على المشتري وبتنحسب حسب المسافة.
+  delivery          Boolean
+  distanceKm        Float?      @map("distance_km")
+  deliveryFee       Decimal     @default(0) @map("delivery_fee") @db.Decimal(14, 3)
+  depositPercent    Decimal     @map("deposit_percent") @db.Decimal(5, 2)
+  depositAmount     Decimal     @map("deposit_amount") @db.Decimal(14, 3)
+  // المتبقي = سعر البضاعة - العربون + رسوم التوصيل.
+  remainingAmount   Decimal     @map("remaining_amount") @db.Decimal(14, 3)
+  commissionPercent Decimal     @map("commission_percent") @db.Decimal(5, 2)
+  commissionAmount  Decimal     @map("commission_amount") @db.Decimal(14, 3)
+  // اللي بيوصل للبائع = سعر البضاعة - العمولة.
+  sellerPayout      Decimal     @map("seller_payout") @db.Decimal(14, 3)
+  status            OrderStatus @default(pending_deposit)
+  fundsStatus       FundsStatus @default(none) @map("funds_status")
+  // online | cod — كيف اندفع المتبقي، وفاضي إذا لسا ما اندفع.
+  remainingPaidVia  String?     @map("remaining_paid_via")
+  address           Json
+  pickup            Json
+  cancelReason      String?     @map("cancel_reason")
+  cancelledBy       String?     @map("cancelled_by")
+  issueReason       String?     @map("issue_reason")
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  buyer    User         @relation("buyer", fields: [buyerId], references: [id], onDelete: Restrict)
+  seller   User         @relation("seller", fields: [sellerId], references: [id], onDelete: Restrict)
+  listing  Listing      @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  payments Payment[]
+  events   OrderEvent[]
+
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([status])
+  @@map("orders")
+}
+
+model Payment {
+  id          String   @id @default(uuid()) @db.Uuid
+  orderId     String   @map("order_id") @db.Uuid
+  kind        String // deposit | remaining | refund
+  amount      Decimal  @db.Decimal(14, 3)
+  currency    String
+  provider    String // mock | cod | اسم البوابة لاحقاً
+  providerRef String?  @map("provider_ref")
+  status      String // succeeded | failed
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+// سجل تغيّر حالة الطلب (للتتبّع عند المشتري وللمراجعة عند الإدارة).
+model OrderEvent {
+  id        String      @id @default(uuid()) @db.Uuid
+  orderId   String      @map("order_id") @db.Uuid
+  status    OrderStatus
+  actorId   String?     @map("actor_id") @db.Uuid
+  note      String?
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
 }

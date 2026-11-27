@@ -61,6 +61,12 @@ export const API_ERROR_CODES = [
   'content_not_allowed',
   'real_estate_subscription_required',
   'settings_invalid',
+  'order_invalid',
+  'order_state_invalid',
+  'out_of_stock',
+  'own_listing',
+  'payment_failed',
+  'address_invalid',
   'internal_error',
 ] as const;
 
@@ -174,13 +180,14 @@ export const NOTIFICATION_TYPES = [
   'seller_reinstated',
   'listing_hidden',
   'listing_restored',
+  'order_update',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface AppNotification {
   id: string;
   type: NotificationType;
-  data: { reason?: string; title?: string };
+  data: { reason?: string; title?: string; number?: number; status?: OrderStatus; orderId?: string };
   readAt: string | null;
   createdAt: string;
 }
@@ -296,6 +303,98 @@ export interface AdminListing extends ListingCard {
 
 /** Platform settings the apps need to render (set by the admin team). */
 export interface PublicSettings {
-  /** ISO 4217 code such as "JOD", or null until the admin team sets it. */
-  currency: string | null;
+  /** ISO 4217 code, e.g. "JOD". */
+  currency: string;
+  /** Deposit paid online to confirm an order, as a percentage of the item price. */
+  depositPercent: number;
+}
+
+/** Everything the admin team can tune without a code change. */
+export interface AdminSettings extends PublicSettings {
+  /** Share of the item price the platform keeps on a completed sale. */
+  commissionPercent: number;
+  /** Delivery fee = base + perKm × distance, paid by the buyer. */
+  deliveryBaseFee: number;
+  deliveryFeePerKm: number;
+}
+
+export interface AddressInput {
+  label: string;
+  city: string;
+  details: string;
+  phone: string;
+  lat: number;
+  lng: number;
+}
+export interface Address extends AddressInput {
+  id: string;
+}
+
+export interface CartLine {
+  listing: ListingCard;
+  quantity: number;
+  /** False when the listing is gone, hidden or short of stock. */
+  available: boolean;
+}
+
+export const ORDER_STATUSES = [
+  'pending_deposit',
+  'deposit_paid',
+  'seller_confirmed',
+  'picked_up',
+  'out_for_delivery',
+  'delivered',
+  'completed',
+  'cancelled',
+  'returned',
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+export type FundsStatus = 'none' | 'held' | 'released' | 'refunded';
+
+export interface OrderItemInput {
+  listingId: string;
+  quantity: number;
+}
+
+/** Price breakdown of one order line, before or after it is placed. */
+export interface OrderAmounts {
+  unitPrice: string;
+  itemsTotal: string;
+  /** be3li delivery; false means the buyer collects from the seller. */
+  delivery: boolean;
+  distanceKm: number | null;
+  deliveryFee: string;
+  depositPercent: number;
+  /** Paid online now. */
+  depositAmount: string;
+  /** Paid online later or on delivery: items − deposit + delivery fee. */
+  remainingAmount: string;
+}
+
+export interface CheckoutQuote {
+  lines: (OrderAmounts & { listingId: string; title: string; quantity: number })[];
+  depositTotal: string;
+  remainingTotal: string;
+}
+
+export interface Order extends OrderAmounts {
+  id: string;
+  number: number;
+  status: OrderStatus;
+  fundsStatus: FundsStatus;
+  listingId: string;
+  listingTitle: string;
+  coverImageId: string | null;
+  quantity: number;
+  remainingPaidVia: 'online' | 'cod' | null;
+  address: AddressInput;
+  seller: { id: string; businessName: string };
+  buyer: { id: string; name: string | null; phone: string };
+  cancelReason: string | null;
+  issueReason: string | null;
+  events: { status: OrderStatus; note: string | null; createdAt: string }[];
+  createdAt: string;
+  /** Only for the seller and admins. */
+  commissionAmount?: string;
+  sellerPayout?: string;
 }

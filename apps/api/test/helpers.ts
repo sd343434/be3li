@@ -5,6 +5,7 @@ import type { ClientApp } from '@be3li/shared';
 import { AppModule } from '../src/app.module';
 import { setupApp } from '../src/app.setup';
 import { OtpIpLimiter } from '../src/auth/otp-ip-limiter';
+import { PAYMENT_PROVIDER, type PaymentProvider } from '../src/payments/payment.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { SMS_PROVIDER, type SmsProvider } from '../src/sms/sms.provider';
 
@@ -22,11 +23,35 @@ export class FakeSms implements SmsProvider {
   }
 }
 
+/** A gateway the tests control: it records every charge and refund, and can be told to decline. */
+export class FakePayments implements PaymentProvider {
+  readonly name = 'fake';
+  charges: { amount: string; currency: string; reference: string; ref: string }[] = [];
+  refunds: { chargeRef: string; amount: string }[] = [];
+  declineNext = false;
+  async charge(input: { amount: string; currency: string; reference: string }) {
+    if (this.declineNext) {
+      this.declineNext = false;
+      return { ok: false as const, reason: 'Card declined' };
+    }
+    const ref = `ch_${this.charges.length + 1}`;
+    this.charges.push({ ...input, ref });
+    return { ok: true as const, ref };
+  }
+  async refund(input: { chargeRef: string; amount: string }) {
+    this.refunds.push({ chargeRef: input.chargeRef, amount: input.amount });
+    return { ref: `re_${this.refunds.length}` };
+  }
+}
+
 export async function createTestApp() {
   const sms = new FakeSms();
+  const payments = new FakePayments();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(SMS_PROVIDER)
     .useValue(sms)
+    .overrideProvider(PAYMENT_PROVIDER)
+    .useValue(payments)
     .compile();
   const app: INestApplication = moduleRef.createNestApplication();
   setupApp(app);
@@ -35,8 +60,11 @@ export async function createTestApp() {
   const http = () => request(app.getHttpServer());
 
   async function resetDb() {
-    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, payments, order_events CASCADE');
     sms.sent = [];
+    payments.charges = [];
+    payments.refunds = [];
+    payments.declineNext = false;
     app.get(OtpIpLimiter).reset();
   }
 
@@ -54,7 +82,7 @@ export async function createTestApp() {
     return { token: body.accessToken as string, id: body.user.id as string, auth: { Authorization: `Bearer ${body.accessToken}` } };
   }
 
-  return { app, prisma, sms, http, resetDb, signIn, user };
+  return { app, prisma, sms, payments, http, resetDb, signIn, user };
 }
 
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;
