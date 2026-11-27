@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button, colors, Direction, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
 import { ApiClientError, conditionKey, errorKey, marketKey, type Listing, type MessageKey } from '@be3li/shared';
 import { Badge } from '../../features/ListingCard';
+import { ReelVideo } from '../../features/ReelVideo';
 import { usePlatform } from '../../features/platform';
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -87,25 +88,31 @@ export default function ListingScreen() {
     <Direction style={{ backgroundColor: colors.screen }}>
       <ScrollView contentContainerStyle={{ paddingBottom: space.xl, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
         <View>
-          <ScrollView
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onScroll={(e) => setPhoto(Math.round(Math.abs(e.nativeEvent.contentOffset.x) / width))}
-            scrollEventThrottle={32}
-          >
-            {listing.imageIds.map((imageId, index) => (
-              <Image
-                key={imageId}
-                testID="gallery-photo"
-                source={{ uri: api.mediaUrl(imageId) }}
-                accessibilityLabel={t('listing.photoOf', { n: index + 1, total: listing.imageIds.length })}
-                style={{ width, height: width, backgroundColor: colors.bg }}
-                resizeMode="cover"
-              />
-            ))}
-          </ScrollView>
-          {listing.imageIds.length > 1 ? (
+          {listing.videoId ? (
+            <View testID="listing-video" style={{ width, height: Math.min(width * (16 / 9), 560), overflow: 'hidden', backgroundColor: '#000' }}>
+              <ReelVideo uri={api.mediaUrl(listing.videoId)} coverUri={listing.coverImageId ? api.mediaUrl(listing.coverImageId) : undefined} active muted controls />
+            </View>
+          ) : (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onScroll={(e) => setPhoto(Math.round(Math.abs(e.nativeEvent.contentOffset.x) / width))}
+              scrollEventThrottle={32}
+            >
+              {listing.imageIds.map((imageId, index) => (
+                <Image
+                  key={imageId}
+                  testID="gallery-photo"
+                  source={{ uri: api.mediaUrl(imageId) }}
+                  accessibilityLabel={t('listing.photoOf', { n: index + 1, total: listing.imageIds.length })}
+                  style={{ width, height: width, backgroundColor: colors.bg }}
+                  resizeMode="cover"
+                />
+              ))}
+            </ScrollView>
+          )}
+          {!listing.videoId && listing.imageIds.length > 1 ? (
             <View style={{ position: 'absolute', bottom: space.md, alignSelf: 'center', backgroundColor: 'rgba(18,24,38,0.7)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 }}>
               <AppText style={{ color: colors.white, fontSize: 12, lineHeight: 18, fontFamily: fonts.button }}>{`\u2066${photo + 1} / ${listing.imageIds.length}\u2069`}</AppText>
             </View>

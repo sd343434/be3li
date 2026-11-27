@@ -11,6 +11,8 @@ import {
   ITEM_CONDITIONS,
   LISTING_MAX_IMAGES,
   UPLOAD_MAX_BYTES,
+  VIDEO_MAX_BYTES,
+  VIDEO_MAX_SECONDS,
   type AttributeField,
   type CategoryNode,
   type ItemCondition,
@@ -42,6 +44,9 @@ export default function Add() {
   const router = useRouter();
 
   const [step, setStep] = useState<Step>('type');
+  const [kind, setKind] = useState<'photo' | 'reel'>('photo');
+  const [video, setVideo] = useState<{ id: string } | null>(null);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [market, setMarket] = useState<Market>('new');
   const [main, setMain] = useState<CategoryNode | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -94,14 +99,14 @@ export default function Add() {
     setError(null);
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      selectionLimit: LISTING_MAX_IMAGES - photos.length,
+      allowsMultipleSelection: !reel,
+      selectionLimit: maxPhotos - photos.length,
       quality: 0.8,
     });
     if (result.canceled) return;
     setUploading(true);
     try {
-      for (const asset of result.assets.slice(0, LISTING_MAX_IMAGES - photos.length)) {
+      for (const asset of result.assets.slice(0, maxPhotos - photos.length)) {
         if (asset.fileSize && asset.fileSize > UPLOAD_MAX_BYTES) {
           setError({ key: 'error.upload_too_large' });
           continue;
@@ -119,10 +124,32 @@ export default function Add() {
     }
   }
 
+  async function addVideo() {
+    setError(null);
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], videoMaxDuration: VIDEO_MAX_SECONDS, quality: 1 });
+    if (result.canceled) return;
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > VIDEO_MAX_BYTES) return setError({ key: 'error.upload_too_large' });
+    // The phone already knows the length: refuse a long video before uploading it.
+    if (asset.duration && asset.duration / 1000 > VIDEO_MAX_SECONDS + 0.5) return setError({ key: 'error.video_too_long' });
+    setUploadingVideo(true);
+    try {
+      const ref = await api.uploadListingVideo(asset.file ?? { uri: asset.uri, name: asset.fileName ?? 'reel.mp4', type: asset.mimeType ?? 'video/mp4' });
+      setVideo({ id: ref.id });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setUploadingVideo(false);
+    }
+  }
+
+  const reel = kind === 'reel';
+  const maxPhotos = reel ? 1 : LISTING_MAX_IMAGES;
   const missingField = fields.some((f) => f.required && !attributes[f.key]?.trim());
   const contentReady =
     photos.length >= 1 &&
     !uploading &&
+    (!reel || (video !== null && !uploadingVideo)) &&
     title.trim().length >= 3 &&
     description.trim().length >= 10 &&
     Number(price) > 0 &&
@@ -148,6 +175,7 @@ export default function Add() {
         quantity: Number(quantity),
         deliveryEnabled: delivery,
         imageIds: photos.map((p) => p.id),
+        ...(reel ? { listingType: 'reel' as const, videoId: video?.id } : {}),
       });
       setPublishedId(listing.id);
       setStep('done');
@@ -163,6 +191,7 @@ export default function Add() {
     setMain(null);
     setCategoryId(null);
     setPhotos([]);
+    setVideo(null);
     setTitle('');
     setDescription('');
     setPrice('');
@@ -184,14 +213,25 @@ export default function Add() {
         <>
           {sectionTitle('publish.type')}
           {TYPES.map((type) => {
-            const available = type.id === 'photo';
+            const available = type.id !== 'auction';
+            const chosen = type.id === kind;
             return (
-              <View
+              <Pressable
                 key={type.id}
                 testID={`type-${type.id}`}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: chosen, disabled: !available }}
+                disabled={!available}
+                onPress={() => {
+                  if (type.id === 'auction') return;
+                  setKind(type.id);
+                  // A reel has one cover; photos chosen for a photo listing do not carry over.
+                  setPhotos([]);
+                  setVideo(null);
+                }}
                 style={{
                   flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: radius.card,
-                  borderWidth: 1.5, borderColor: available ? colors.ink : colors.border, opacity: available ? 1 : 0.55,
+                  borderWidth: 1.5, borderColor: chosen ? colors.ink : colors.border, opacity: available ? 1 : 0.55,
                 }}
               >
                 <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: type.bg, alignItems: 'center', justifyContent: 'center' }}>
@@ -202,7 +242,7 @@ export default function Add() {
                   <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20 }}>{t(type.hint)}</AppText>
                 </View>
                 {available ? null : <Badge label={t('common.soon')} tone="muted" />}
-              </View>
+              </Pressable>
             );
           })}
           {sectionTitle('publish.market')}
@@ -265,8 +305,27 @@ export default function Add() {
 
       {step === 'content' ? (
         <>
+          {reel ? (
+            <View style={{ gap: space.sm }}>
+              {sectionTitle('publish.video')}
+              <Pressable
+                testID="add-video"
+                accessibilityRole="button"
+                disabled={uploadingVideo}
+                onPress={addVideo}
+                style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, borderRadius: radius.button, borderWidth: 1.5, borderStyle: video ? 'solid' : 'dashed', borderColor: video ? colors.used : colors.mutedSoft }}
+              >
+                {uploadingVideo ? <ActivityIndicator color={colors.brand} /> : <Icon name={video ? 'check' : 'reels'} color={video ? colors.usedText : colors.muted} />}
+                <AppText style={{ fontFamily: fonts.button, fontSize: 15, color: video ? colors.usedText : colors.ink }}>
+                  {t(uploadingVideo ? 'publish.uploadingVideo' : video ? 'publish.videoReady' : 'publish.addVideo')}
+                </AppText>
+              </Pressable>
+              <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20 }}>{t('publish.videoHint')}</AppText>
+            </View>
+          ) : null}
+
           <View style={{ gap: space.sm }}>
-            {sectionTitle('publish.photos')}
+            {sectionTitle(reel ? 'publish.cover' : 'publish.photos')}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               {photos.map((photo, index) => (
                 <View key={photo.id} testID="photo-thumb" style={{ width: 92, height: 92 }}>
@@ -282,7 +341,7 @@ export default function Add() {
                   </Pressable>
                 </View>
               ))}
-              {photos.length < LISTING_MAX_IMAGES ? (
+              {photos.length < maxPhotos ? (
                 <Pressable
                   testID="add-photos"
                   accessibilityRole="button"
@@ -296,7 +355,7 @@ export default function Add() {
                 </Pressable>
               ) : null}
             </View>
-            <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20 }}>{t('publish.photosHint')}</AppText>
+            <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20 }}>{t(reel ? 'publish.coverHint' : 'publish.photosHint')}</AppText>
           </View>
 
           <Field testID="title" label={t('publish.listingTitle')} value={title} onChangeText={setTitle} maxLength={100} />
@@ -370,6 +429,7 @@ export default function Add() {
             <View style={{ padding: space.lg, gap: space.sm }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                 <Badge label={t(`market.${market}`)} tone={market} />
+                {reel ? <Badge label={t('reels.badge')} tone="muted" /> : null}
                 {delivery ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
                 {market === 'used' && condition ? <Badge label={t(conditionKey(condition))} tone="muted" /> : null}
               </View>

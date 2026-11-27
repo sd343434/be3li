@@ -112,7 +112,8 @@ export default function ListingsPage() {
                     <span>
                       {l.title}
                       <br />
-                      <span className={`badge ${l.market === 'new' ? 'badge-brand' : 'badge-used'}`}>{t(marketKey(l.market))}</span>
+                      <span className={`badge ${l.market === 'new' ? 'badge-brand' : 'badge-used'}`}>{t(marketKey(l.market))}</span>{' '}
+                      {l.listingType === 'reel' ? <span className="badge badge-ink">{t('admin.typeReel')}</span> : null}
                     </span>
                   </span>
                 </td>

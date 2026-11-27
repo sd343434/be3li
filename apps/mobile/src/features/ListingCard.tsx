@@ -40,8 +40,14 @@ export function ListingCard({ listing }: { listing: Card }) {
         {listing.coverImageId ? (
           <Image source={{ uri: api.mediaUrl(listing.coverImageId) }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
         ) : null}
-        <View style={{ position: 'absolute', top: space.sm, start: space.sm }}>
+        <View style={{ position: 'absolute', top: space.sm, start: space.sm, gap: 4 }}>
           <Badge label={t(marketKey(listing.market))} tone={listing.market} />
+          {listing.listingType === 'reel' ? (
+            <View testID="reel-badge" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' }}>
+              <Icon name="reels" size={12} color={colors.white} />
+              <Text style={{ fontFamily: fonts.button, fontSize: 12, color: colors.white }}>{t('reels.badge')}</Text>
+            </View>
+          ) : null}
         </View>
         <Pressable
           testID="card-heart"
