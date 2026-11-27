@@ -23,6 +23,8 @@ import { SettingsService } from './settings/settings.service';
 import { SmsModule } from './sms/sms.module';
 import { StorageModule } from './storage/storage.module';
 import { UploadsController } from './uploads/uploads.controller';
+import { WalletController } from './wallet/wallet.controller';
+import { WalletService } from './wallet/wallet.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
@@ -42,12 +44,14 @@ import { UsersController } from './users/users.controller';
     OrdersController,
     CourierController,
     DeliveriesController,
+    WalletController,
   ],
   providers: [
     SellersService,
     CategoriesService,
     ListingsService,
     SettingsService,
+    WalletService,
     OrdersService,
     DispatchService,
     DeliveriesService,

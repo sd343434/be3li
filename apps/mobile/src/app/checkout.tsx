@@ -2,21 +2,23 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { AppText, Button, colors, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
-import { ApiClientError, errorKey, type CheckoutQuote, type DeliverySpeed, type MessageKey } from '@be3li/shared';
+import { ApiClientError, errorKey, type CheckoutQuote, type DeliverySpeed, type MessageKey, type PaymentMethod } from '@be3li/shared';
 import { AddressPicker } from '../features/AddressPicker';
 import { Chips } from '../features/Chips';
 import { ListScreen } from '../features/ListScreen';
 import { MoneyRow } from '../features/Money';
+import { PayMethod, walletShort } from '../features/PayMethod';
 import { usePlatform } from '../features/platform';
 
 /** العنوان، ملخص الطلب، ودفع العربون. */
 export default function CheckoutScreen() {
   const { t } = useI18n();
-  const { api } = useAuth();
+  const { api, user, refreshUser } = useAuth();
   const { price, deliveryLabel, sameDayExtraFee, sameDayEnabled, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
   const router = useRouter();
   const [addressId, setAddressId] = useState<string | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('next_day');
+  const [method, setMethod] = useState<PaymentMethod>('card');
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
@@ -46,7 +48,8 @@ export default function CheckoutScreen() {
       const orders = await api.orders.place(checkoutItems, addressId, speed);
       // Each order is confirmed by its own deposit. If one fails, the rest stay
       // in «طلباتي» waiting for their deposit.
-      for (const order of orders) await api.orders.payDeposit(order.id);
+      for (const order of orders) await api.orders.payDeposit(order.id, method);
+      await refreshUser();
       setCheckoutItems([]);
       await refreshCart();
       setDone(true);
@@ -122,9 +125,16 @@ export default function CheckoutScreen() {
         </View>
       ) : null}
 
+      {quote ? <PayMethod value={method} onChange={setMethod} amount={quote.depositTotal} /> : null}
       {error ? <Notice text={t(error)} /> : null}
-      <Button testID="pay-deposit" label={t('checkout.payDeposit', { amount: quote ? price(quote.depositTotal) : '…' })} onPress={pay} loading={busy} disabled={!quote} />
-      <AppText variant="muted" style={{ textAlign: 'center', fontSize: 12, lineHeight: 18 }}>{t('checkout.mockNote')}</AppText>
+      <Button
+        testID="pay-deposit"
+        label={t('checkout.payDeposit', { amount: quote ? price(quote.depositTotal) : '…' })}
+        onPress={pay}
+        loading={busy}
+        disabled={!quote || walletShort(method, user?.walletBalance, quote.depositTotal)}
+      />
+      {method === 'card' ? <AppText variant="muted" style={{ textAlign: 'center', fontSize: 12, lineHeight: 18 }}>{t('checkout.mockNote')}</AppText> : null}
     </ListScreen>
   );
 }

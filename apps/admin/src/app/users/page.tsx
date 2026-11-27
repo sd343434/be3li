@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClientError, errorKey, roleKey, sellerStatusKey, type MessageKey, type Role, type User } from '@be3li/shared';
+import { ApiClientError, errorKey, formatPrice, roleKey, sellerStatusKey, type MessageKey, type Role, type User } from '@be3li/shared';
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
@@ -30,6 +30,11 @@ export default function UsersPage() {
   const [data, setData] = useState<{ items: User[]; total: number } | null>(null);
   const [error, setError] = useState<MessageKey | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [currency, setCurrency] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api.settings().then((s) => setCurrency(s.currency)).catch(() => undefined);
+  }, [api]);
 
   const toError = (e: unknown): MessageKey =>
     e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error';
@@ -71,6 +76,18 @@ export default function UsersPage() {
     const percent = answer.trim() === '' ? null : Number(answer);
     if (percent !== null && (!Number.isFinite(percent) || percent < 0 || percent > 50)) return setError('error.validation_failed');
     void act(target, () => api.admin.setSellerCommission(target.id, percent));
+  }
+
+  function wallet(target: User) {
+    const answer = window.prompt(t('admin.walletPromptAmount'));
+    if (!answer) return;
+    const amount = Number(answer);
+    if (!Number.isFinite(amount) || amount === 0) return setError('error.wallet_invalid');
+    // Money moved by hand always carries a reason the user can see.
+    const reason = window.prompt(t('admin.walletPromptReason'))?.trim();
+    if (!reason) return;
+    if (reason.length < 5) return setError('error.validation_failed');
+    void act(target, () => api.admin.adjustWallet(target.id, amount, reason));
   }
 
   function suspend(target: User) {
@@ -184,6 +201,11 @@ export default function UsersPage() {
                           >
                             {t(u.isActive ? 'admin.disable' : 'admin.enable')}
                           </button>
+                          {u.role === 'buyer' || u.role === 'seller' ? (
+                            <button type="button" className="btn btn-small btn-outline" disabled={busy} onClick={() => wallet(u)}>
+                              {t('admin.walletBalance', { amount: formatPrice(u.walletBalance, currency, locale) })}
+                            </button>
+                          ) : null}
                           {u.role === 'seller' ? (
                             <button type="button" className="btn btn-small btn-outline" disabled={busy} onClick={() => commission(u)}>
                               {u.commissionPercent === null ? t('admin.sellerCommissionDefault') : t('admin.sellerCommission', { percent: u.commissionPercent })}

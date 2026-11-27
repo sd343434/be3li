@@ -45,6 +45,8 @@ model User {
   isActive          Boolean      @default(true) @map("is_active")
   // اسم المتجر، بينحط عند الموافقة على طلب البائع.
   businessName      String?      @map("business_name")
+  // رصيد المحفظة: بينشحن أونلاين وبينستعمل لدفع العربون والمتبقي (والمزادات لاحقاً).
+  walletBalance     Decimal      @default(0) @map("wallet_balance") @db.Decimal(14, 3)
   // عمولة خاصة بهذا البائع (٪). فاضي = عمولة المنصة العامة من الإعدادات.
   commissionPercent Decimal?     @map("commission_percent") @db.Decimal(5, 2)
   createdAt         DateTime     @default(now()) @map("created_at")
@@ -62,6 +64,7 @@ model User {
   ordersBought         Order[]             @relation("buyer")
   ordersSold           Order[]             @relation("seller")
   courierProfile       CourierProfile?
+  walletTransactions   WalletTransaction[]
   deliveries           Delivery[]
 
   @@map("users")
@@ -495,4 +498,22 @@ model Delivery {
   @@index([courierId, status])
   @@index([status])
   @@map("deliveries")
+}
+
+// كل حركة على المحفظة: المبلغ موجب للإضافة وسالب للخصم، مع الرصيد بعدها.
+model WalletTransaction {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  // topup | payment | refund | adjustment
+  kind         String
+  amount       Decimal  @db.Decimal(14, 3)
+  balanceAfter Decimal  @map("balance_after") @db.Decimal(14, 3)
+  orderId      String?  @map("order_id") @db.Uuid
+  note         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("wallet_transactions")
 }

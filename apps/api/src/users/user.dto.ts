@@ -10,6 +10,7 @@ export function toUserDto(user: DbUser): User {
     sellerStatus: user.sellerStatus,
     businessName: user.businessName,
     commissionPercent: user.commissionPercent?.toNumber() ?? null,
+    walletBalance: user.walletBalance.toFixed(3),
     locale: user.locale,
     isActive: user.isActive,
     createdAt: user.createdAt.toISOString(),

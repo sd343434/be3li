@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Prisma, type Order as DbOrder, type OrderEvent, type OrderItem, type OrderStatus, type User } from '@prisma/client';
-import type { AddressInput, CartLine, CheckoutQuote, DeliverySpeed, Order, OrderItemInput, OrderLine } from '@be3li/shared';
+import type { AddressInput, CartLine, CheckoutQuote, DeliverySpeed, Order, OrderItemInput, OrderLine, PaymentMethod } from '@be3li/shared';
 import { randomInt } from 'node:crypto';
 import { ApiError } from '../common/api-error';
 import { DispatchService } from '../deliveries/dispatch.service';
@@ -11,6 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/payment.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { WalletService } from '../wallet/wallet.service';
 import { deliveryFee, distanceKm, money, orderAmounts, percentOf, type Amounts } from './money';
 
 type Tx = Prisma.TransactionClient;
@@ -83,6 +84,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
     @Inject(ENV) private readonly env: Env,
     private readonly dispatch: DispatchService,
+    private readonly wallet: WalletService,
   ) {}
 
   /** Unpaid orders are cancelled in the background once their deposit window closes. */
@@ -355,7 +357,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * order. If the charge fails the stock goes back; if confirming fails after a
    * successful charge, the charge is refunded.
    */
-  async payDeposit(user: User, id: string): Promise<Order> {
+  async payDeposit(user: User, id: string, method: PaymentMethod = 'card'): Promise<Order> {
     const order = await this.prisma.order.findFirst({ where: { id, buyerId: user.id }, include: { items: true } });
     if (!order) throw notFound();
     if (order.status === 'pending_deposit' && order.depositDueAt <= new Date()) {
@@ -367,6 +369,23 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     await this.reserve(order);
     const release = () => this.prisma.$transaction((tx) => this.restock(tx, id));
+
+    if (method === 'wallet') {
+      // From the balance: the debit and the confirmation succeed or fail together.
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          const moved = await tx.order.updateMany({ where: { id, status: 'pending_deposit' }, data: { status: 'deposit_paid', fundsStatus: 'held' } });
+          if (moved.count === 0) throw wrongState();
+          await this.wallet.move(tx, user.id, order.depositAmount.neg(), 'payment', { orderId: id });
+          await tx.payment.create({ data: { orderId: id, kind: 'deposit', amount: order.depositAmount, currency, provider: 'wallet', status: 'succeeded' } });
+          await this.record(tx, order, 'deposit_paid', user.id);
+        });
+      } catch (e) {
+        await release();
+        throw e;
+      }
+      return this.toDto(await this.load(id), user);
+    }
 
     let charge;
     try {
@@ -398,7 +417,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Pays the remaining amount online, any time before delivery. Otherwise it is collected on delivery. */
-  async payRemaining(user: User, id: string): Promise<Order> {
+  async payRemaining(user: User, id: string, method: PaymentMethod = 'card'): Promise<Order> {
     const order = await this.prisma.order.findFirst({ where: { id, buyerId: user.id } });
     if (!order) throw notFound();
     const payable: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'picked_up', 'out_for_delivery'];
@@ -409,6 +428,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const claimed = await this.prisma.order.updateMany({ where: { id, remainingPaidVia: null, status: { in: payable } }, data: { remainingPaidVia: 'online' } });
     if (claimed.count === 0) throw wrongState('The remaining amount cannot be paid now');
     const unclaim = () => this.prisma.order.update({ where: { id }, data: { remainingPaidVia: null } });
+
+    if (method === 'wallet') {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await this.wallet.move(tx, user.id, order.remainingAmount.neg(), 'payment', { orderId: id });
+          await tx.payment.create({ data: { orderId: id, kind: 'remaining', amount: order.remainingAmount, currency, provider: 'wallet', status: 'succeeded' } });
+        });
+      } catch (e) {
+        await unclaim();
+        throw e;
+      }
+      return this.toDto(await this.load(id), user);
+    }
 
     let charge;
     try {
@@ -465,6 +497,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const { currency } = await this.settings.all();
     const paid = await tx.payment.findMany({ where: { orderId: order.id, status: 'succeeded', kind: { in: ['deposit', 'remaining'] }, provider: { not: 'cod' } } });
     for (const payment of paid) {
+      // Paid from the wallet: the money goes back to the wallet.
+      if (payment.provider === 'wallet') {
+        await this.wallet.move(tx, order.buyerId, payment.amount, 'refund', { orderId: order.id });
+        await tx.payment.create({ data: { orderId: order.id, kind: 'refund', amount: payment.amount, currency, provider: 'wallet', status: 'succeeded' } });
+        continue;
+      }
       if (!payment.providerRef) continue;
       const refund = await this.payments.refund({ chargeRef: payment.providerRef, amount: payment.amount.toFixed(3), currency });
       await tx.payment.create({ data: { orderId: order.id, kind: 'refund', amount: payment.amount, currency, provider: this.payments.name, providerRef: refund.ref, status: 'succeeded' } });

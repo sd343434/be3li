@@ -1,4 +1,6 @@
 import type {
+  PaymentMethod,
+  Wallet,
   AdminCourier,
   Courier,
   CourierHome,
@@ -261,8 +263,8 @@ export function createApiClient(options: ApiClientOptions) {
         post<Order[]>('/orders', { items, addressId, deliverySpeed }),
       /** The courier, the confirmation code and (while on the way) where the courier is. */
       delivery: (id: string) => authed<OrderDelivery | null>(`/orders/${id}/delivery`),
-      payDeposit: (id: string) => post<Order>(`/orders/${id}/pay-deposit`),
-      payRemaining: (id: string) => post<Order>(`/orders/${id}/pay-remaining`),
+      payDeposit: (id: string, method: PaymentMethod = 'card') => post<Order>(`/orders/${id}/pay-deposit`, { method }),
+      payRemaining: (id: string, method: PaymentMethod = 'card') => post<Order>(`/orders/${id}/pay-remaining`, { method }),
       mine: () => authed<Order[]>('/orders'),
       selling: () => authed<Order[]>('/seller/orders'),
       get: (id: string) => authed<Order>(`/orders/${id}`),
@@ -272,6 +274,12 @@ export function createApiClient(options: ApiClientOptions) {
       /** «استلمت الطلب كما كان موضّح بالإعلان» — releases the money to the seller. */
       confirmReceived: (id: string) => post<Order>(`/orders/${id}/confirm-received`),
       reportIssue: (id: string, reason: string) => post<Order>(`/orders/${id}/report-issue`, { reason }),
+    },
+
+    wallet: {
+      get: () => authed<Wallet>('/wallet'),
+      /** Adds money to the wallet through the payment gateway. */
+      topUp: (amount: number) => post<Wallet>('/wallet/topup', { amount }),
     },
 
     /** The courier app. */
@@ -363,6 +371,9 @@ export function createApiClient(options: ApiClientOptions) {
       suspendSeller: (userId: string, reason: string) =>
         post<User>(`/admin/sellers/${userId}/suspend`, { reason }),
       reinstateSeller: (userId: string) => post<User>(`/admin/sellers/${userId}/reinstate`),
+      /** Adds to (or, with a negative amount, takes from) a user's wallet, with a written reason. */
+      adjustWallet: (userId: string, amount: number, reason: string) =>
+        post<User>(`/admin/users/${userId}/wallet`, { amount, reason }),
       /** A seller's own commission rate; null goes back to the general rate. */
       setSellerCommission: (userId: string, percent: number | null) =>
         patch<User>(`/admin/sellers/${userId}/commission`, { percent }),

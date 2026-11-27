@@ -2,12 +2,14 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { AccountPanel, Button, space, useAuth, useI18n } from '@be3li/mobile-kit';
+import { usePlatform } from '../../features/platform';
 import { SellerStatusCard } from '../../features/SellerStatusCard';
 
 export default function Account() {
   const { api, user, refreshUser } = useAuth();
   const { t } = useI18n();
   const router = useRouter();
+  const { price } = usePlatform();
   const [rejectReason, setRejectReason] = useState<string | null>(null);
 
   // Coming back to this tab picks up a review decision made meanwhile.
@@ -29,6 +31,7 @@ export default function Account() {
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
       <SellerStatusCard rejectReason={rejectReason} />
       <View style={{ gap: space.sm }}>
+        <Button testID="open-wallet" variant="outline" label={`${t('wallet.title')} · ${price(user?.walletBalance ?? '0')}`} onPress={() => router.push('/wallet')} />
         <Button testID="open-orders" variant="outline" label={t('orders.title')} onPress={() => router.push('/orders')} />
         {user?.role === 'seller' ? (
           <Button testID="open-incoming" variant="outline" label={t('orders.incoming')} onPress={() => router.push('/incoming')} />

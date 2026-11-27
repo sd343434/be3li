@@ -15,6 +15,8 @@ export interface User {
   businessName: string | null;
   /** A seller's own commission rate; null means the platform's general rate. */
   commissionPercent: number | null;
+  /** Wallet balance as a decimal string. */
+  walletBalance: string;
   locale: Locale;
   isActive: boolean;
   createdAt: string;
@@ -69,6 +71,8 @@ export const API_ERROR_CODES = [
   'own_listing',
   'payment_failed',
   'address_invalid',
+  'wallet_insufficient',
+  'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
   'delivery_taken',
@@ -549,3 +553,27 @@ export const GOVERNORATES = [
 ] as const;
 export type GovernorateId = (typeof GOVERNORATES)[number]['id'];
 export const GOVERNORATE_IDS: readonly string[] = GOVERNORATES.map((g) => g.id);
+
+/** How a payment is made: by card through the gateway, or from the wallet balance. */
+export type PaymentMethod = 'card' | 'wallet';
+
+export type WalletTransactionKind = 'topup' | 'payment' | 'refund' | 'adjustment';
+
+export interface WalletTransaction {
+  id: string;
+  kind: WalletTransactionKind;
+  /** Positive when money came in, negative when it went out. */
+  amount: string;
+  balanceAfter: string;
+  orderNumber: number | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface Wallet {
+  balance: string;
+  transactions: WalletTransaction[];
+}
+
+export const WALLET_TOPUP_MIN = 1;
+export const WALLET_TOPUP_MAX = 1000;

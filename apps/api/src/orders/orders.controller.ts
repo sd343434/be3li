@@ -67,6 +67,11 @@ class CheckoutDto {
   deliverySpeed?: 'same_day' | 'next_day';
 }
 
+class PayDto {
+  @IsOptional() @IsIn(['card', 'wallet'])
+  method?: 'card' | 'wallet';
+}
+
 class QuantityDto {
   @IsInt() @Min(1) @Max(1000)
   quantity!: number;
@@ -165,14 +170,14 @@ export class OrdersController {
 
   @Post('orders/:id/pay-deposit')
   @HttpCode(200)
-  payDeposit(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
-    return this.orders.payDeposit(user, id);
+  payDeposit(@CurrentUser() user: User, @Param('id', uuid()) id: string, @Body() dto: PayDto) {
+    return this.orders.payDeposit(user, id, dto.method);
   }
 
   @Post('orders/:id/pay-remaining')
   @HttpCode(200)
-  payRemaining(@CurrentUser() user: User, @Param('id', uuid()) id: string) {
-    return this.orders.payRemaining(user, id);
+  payRemaining(@CurrentUser() user: User, @Param('id', uuid()) id: string, @Body() dto: PayDto) {
+    return this.orders.payRemaining(user, id, dto.method);
   }
 
   @Post('orders/:id/cancel')

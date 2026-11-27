@@ -2,11 +2,12 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Linking, View } from 'react-native';
 import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
-import { ApiClientError, errorKey, orderStatusKey, type MessageKey, type Order, type OrderDelivery, type OrderStatus } from '@be3li/shared';
+import { ApiClientError, errorKey, orderStatusKey, type MessageKey, type Order, type OrderDelivery, type OrderStatus, type PaymentMethod } from '@be3li/shared';
 import { Badge } from '../../features/ListingCard';
 import { ListScreen } from '../../features/ListScreen';
 import { MoneyRow } from '../../features/Money';
 import { statusTone } from '../../features/OrderList';
+import { PayMethod, walletShort } from '../../features/PayMethod';
 import { usePlatform } from '../../features/platform';
 
 const DELIVERY_STEPS: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'picked_up', 'out_for_delivery', 'delivered', 'completed'];
@@ -16,13 +17,14 @@ const PICKUP_STEPS: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'delive
 export default function OrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, locale } = useI18n();
-  const { api, user, status } = useAuth();
+  const { api, user, status, refreshUser } = useAuth();
   const { price, deliveryLabel } = usePlatform();
   const [order, setOrder] = useState<Order | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   const [form, setForm] = useState<'cancel' | 'issue' | null>(null);
   const [reason, setReason] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>('card');
   const [delivery, setDelivery] = useState<OrderDelivery | null>(null);
 
   useFocusEffect(
@@ -49,6 +51,8 @@ export default function OrderScreen() {
     setError(null);
     try {
       setOrder(await action());
+      // A payment or a refund may have changed the wallet balance.
+      void refreshUser();
       setForm(null);
       setReason('');
     } catch (e) {
@@ -190,11 +194,27 @@ export default function OrderScreen() {
         </View>
       ) : (
         <View style={{ gap: space.sm }}>
+          {isBuyer && (order.status === 'pending_deposit' || canPayRemaining) ? (
+            <PayMethod value={method} onChange={setMethod} amount={order.status === 'pending_deposit' ? order.depositAmount : order.remainingAmount} />
+          ) : null}
           {isBuyer && order.status === 'pending_deposit' ? (
-            <Button testID="pay-deposit" label={t('orders.payDeposit', { amount: price(order.depositAmount) })} loading={busy} onPress={() => run(() => api.orders.payDeposit(order.id))} />
+            <Button
+              testID="pay-deposit"
+              label={t('orders.payDeposit', { amount: price(order.depositAmount) })}
+              loading={busy}
+              disabled={walletShort(method, user?.walletBalance, order.depositAmount)}
+              onPress={() => run(() => api.orders.payDeposit(order.id, method))}
+            />
           ) : null}
           {canPayRemaining ? (
-            <Button testID="pay-remaining" variant="outline" label={t('orders.payRemaining', { amount: price(order.remainingAmount) })} loading={busy} onPress={() => run(() => api.orders.payRemaining(order.id))} />
+            <Button
+              testID="pay-remaining"
+              variant="outline"
+              label={t('orders.payRemaining', { amount: price(order.remainingAmount) })}
+              loading={busy}
+              disabled={walletShort(method, user?.walletBalance, order.remainingAmount)}
+              onPress={() => run(() => api.orders.payRemaining(order.id, method))}
+            />
           ) : null}
           {isSeller && order.status === 'deposit_paid' ? (
             <Button testID="seller-confirm" label={t('orders.sellerConfirm')} loading={busy} onPress={() => run(() => api.orders.sellerConfirm(order.id))} />
