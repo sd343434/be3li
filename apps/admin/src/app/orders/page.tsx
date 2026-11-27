@@ -103,7 +103,9 @@ export default function OrdersPage() {
                 <tr key={o.id}>
                   <td className="ltr">{o.number}</td>
                   <td>
-                    {o.listingTitle} × {o.quantity}
+                    {o.items.map((item) => (
+                      <span key={item.listingId} style={{ display: 'block' }}>{item.title} × {item.quantity}</span>
+                    ))}
                     <span className="hint" style={{ display: 'block' }}>{date.format(new Date(o.createdAt))}</span>
                   </td>
                   <td>

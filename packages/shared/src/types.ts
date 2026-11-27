@@ -356,13 +356,23 @@ export interface OrderItemInput {
   quantity: number;
 }
 
-/** Price breakdown of one order line, before or after it is placed. */
-export interface OrderAmounts {
+/** One product inside an order. */
+export interface OrderLine {
+  listingId: string;
+  title: string;
+  quantity: number;
   unitPrice: string;
+  lineTotal: string;
+  coverImageId: string | null;
+}
+
+/** Price breakdown of one order, before or after it is placed. */
+export interface OrderAmounts {
   itemsTotal: string;
   /** be3li delivery; false means the buyer collects from the seller. */
   delivery: boolean;
   distanceKm: number | null;
+  /** One fee per order, however many items it holds. */
   deliveryFee: string;
   depositPercent: number;
   /** Paid online now. */
@@ -371,8 +381,12 @@ export interface OrderAmounts {
   remainingAmount: string;
 }
 
+/** How long a new order waits for its deposit before it is cancelled. */
+export const DEPOSIT_WINDOW_MINUTES = 30;
+
 export interface CheckoutQuote {
-  lines: (OrderAmounts & { listingId: string; title: string; quantity: number })[];
+  /** One entry per order that will be created: items from one seller travel together. */
+  orders: (OrderAmounts & { sellerName: string; items: OrderLine[] })[];
   depositTotal: string;
   remainingTotal: string;
 }
@@ -382,16 +396,17 @@ export interface Order extends OrderAmounts {
   number: number;
   status: OrderStatus;
   fundsStatus: FundsStatus;
-  listingId: string;
-  listingTitle: string;
-  coverImageId: string | null;
-  quantity: number;
+  items: OrderLine[];
   remainingPaidVia: 'online' | 'cod' | null;
   address: AddressInput;
   seller: { id: string; businessName: string };
   buyer: { id: string; name: string | null; phone: string };
   cancelReason: string | null;
+  /** buyer | seller | admin | system (deposit not paid in time). */
+  cancelledBy: string | null;
   issueReason: string | null;
+  /** While awaiting the deposit: when the order will be cancelled if unpaid. */
+  depositDueAt: string;
   events: { status: OrderStatus; note: string | null; createdAt: string }[];
   createdAt: string;
   /** Only for the seller and admins. */

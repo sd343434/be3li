@@ -7,6 +7,10 @@ import { Badge } from './ListingCard';
 import { ListScreen } from './ListScreen';
 import { usePlatform } from './platform';
 
+/** «سماعة × 1» for one product, or the first product and a count for several. */
+export const orderTitle = (order: Order, countLabel: string) =>
+  order.items.length === 1 ? `${order.items[0].title} × ${order.items[0].quantity}` : `${order.items[0]?.title ?? ''} · ${countLabel}`;
+
 export const statusTone = (status: OrderStatus) =>
   status === 'cancelled' || status === 'returned' ? 'danger' : status === 'completed' ? 'used' : status === 'pending_deposit' ? 'muted' : 'delivery';
 
@@ -39,10 +43,10 @@ export function OrderList({ side }: { side: 'buyer' | 'seller' }) {
           onPress={() => router.push(`/order/${order.id}`)}
           style={{ flexDirection: 'row', gap: space.md, padding: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border }}
         >
-          <Image source={order.coverImageId ? { uri: api.mediaUrl(order.coverImageId) } : undefined} style={{ width: 72, height: 72, borderRadius: radius.button, backgroundColor: colors.bg }} />
+          <Image source={order.items[0]?.coverImageId ? { uri: api.mediaUrl(order.items[0].coverImageId) } : undefined} style={{ width: 72, height: 72, borderRadius: radius.button, backgroundColor: colors.bg }} />
           <View style={{ flex: 1, gap: 3 }}>
             <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{t('orders.number', { number: order.number })}</AppText>
-            <AppText numberOfLines={1} style={{ fontFamily: fonts.button, fontSize: 15 }}>{`${order.listingTitle} × ${order.quantity}`}</AppText>
+            <AppText numberOfLines={1} style={{ fontFamily: fonts.button, fontSize: 15 }}>{orderTitle(order, t('orders.itemsCount', { count: order.items.length }))}</AppText>
             <AppText style={{ fontFamily: fonts.heading, fontSize: 14, color: colors.brandText }}>{price(order.itemsTotal)}</AppText>
             <Badge label={t(orderStatusKey(order.status))} tone={statusTone(order.status)} />
           </View>

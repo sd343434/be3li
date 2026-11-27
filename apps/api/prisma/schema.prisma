@@ -240,12 +240,12 @@ model Listing {
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
-  seller    User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  category  Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  media     ListingMedia[]
-  favorites Favorite[]
-  cartItems CartItem[]
-  orders    Order[]
+  seller     User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  category   Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  media      ListingMedia[]
+  favorites  Favorite[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
 
   @@index([status, market, createdAt])
   @@index([categoryId])
@@ -330,18 +330,15 @@ enum FundsStatus {
   refunded
 }
 
+// طلب واحد لكل بائع (ولكل طريقة تسليم) بكل عملية شراء، فمنتجات نفس البائع بتتوصّل بتوصيلة وحدة.
 // كل الأرقام المالية بتتثبّت على الطلب وقت إنشائه، فتغيير الإعدادات بعدين ما بيغيّر طلب قديم.
 model Order {
   id                String      @id @default(uuid()) @db.Uuid
   number            Int         @unique @default(autoincrement())
   buyerId           String      @map("buyer_id") @db.Uuid
   sellerId          String      @map("seller_id") @db.Uuid
-  listingId         String      @map("listing_id") @db.Uuid
-  listingTitle      String      @map("listing_title")
-  quantity          Int
-  unitPrice         Decimal     @map("unit_price") @db.Decimal(14, 3)
   itemsTotal        Decimal     @map("items_total") @db.Decimal(14, 3)
-  // توصيل بيعلي: الرسوم على المشتري وبتنحسب حسب المسافة.
+  // توصيل بيعلي: الرسوم على المشتري وبتنحسب حسب المسافة، مرة وحدة للطلب.
   delivery          Boolean
   distanceKm        Float?      @map("distance_km")
   deliveryFee       Decimal     @default(0) @map("delivery_fee") @db.Decimal(14, 3)
@@ -362,19 +359,37 @@ model Order {
   cancelReason      String?     @map("cancel_reason")
   cancelledBy       String?     @map("cancelled_by")
   issueReason       String?     @map("issue_reason")
+  // العربون لازم يندفع قبل هذا الوقت، وإلا بينلغى الطلب لحاله.
+  depositDueAt      DateTime    @map("deposit_due_at")
   createdAt         DateTime    @default(now()) @map("created_at")
   updatedAt         DateTime    @updatedAt @map("updated_at")
 
   buyer    User         @relation("buyer", fields: [buyerId], references: [id], onDelete: Restrict)
   seller   User         @relation("seller", fields: [sellerId], references: [id], onDelete: Restrict)
-  listing  Listing      @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
   payments Payment[]
   events   OrderEvent[]
 
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
-  @@index([status])
+  @@index([status, depositDueAt])
   @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  orderId   String  @map("order_id") @db.Uuid
+  listingId String  @map("listing_id") @db.Uuid
+  title     String
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(14, 3)
+  lineTotal Decimal @map("line_total") @db.Decimal(14, 3)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("order_items")
 }
 
 model Payment {

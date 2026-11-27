@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
 import { ApiClientError, errorKey, orderStatusKey, type MessageKey, type Order, type OrderStatus } from '@be3li/shared';
 import { Badge } from '../../features/ListingCard';
@@ -64,13 +64,26 @@ export default function OrderScreen() {
     <ListScreen title={t('orders.number', { number: order.number })} loading={false} empty={null}>
       <View style={{ gap: space.sm }}>
         <Badge label={t(orderStatusKey(order.status))} tone={statusTone(order.status)} />
-        <AppText variant="title">{`${order.listingTitle} × ${order.quantity}`}</AppText>
         <AppText variant="muted">{isSeller ? `${t('orders.buyer')}: ${order.buyer.name ?? ''} ⁦${order.buyer.phone}⁩` : order.seller.businessName}</AppText>
       </View>
 
+      <View testID="order-items" style={{ gap: space.sm }}>
+        {order.items.map((item) => (
+          <View key={item.listingId} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <Image source={item.coverImageId ? { uri: api.mediaUrl(item.coverImageId) } : undefined} style={{ width: 56, height: 56, borderRadius: radius.button, backgroundColor: colors.bg }} />
+            <View style={{ flex: 1 }}>
+              <AppText numberOfLines={1} style={{ fontFamily: fonts.button, fontSize: 15 }}>{`${item.title} × ${item.quantity}`}</AppText>
+              <AppText variant="muted" style={{ fontSize: 13 }}>{price(item.lineTotal)}</AppText>
+            </View>
+          </View>
+        ))}
+      </View>
+
       {closed ? (
-        <Notice text={`${t(orderStatusKey(order.status))}${order.cancelReason ? ` — ${order.cancelReason}` : ''}${order.fundsStatus === 'refunded' && isBuyer ? `\n${t('orders.refunded')}` : ''}`} />
-      ) : order.status === 'pending_deposit' ? null : (
+        <Notice text={order.cancelledBy === 'system' ? t('orders.expired') : `${t(orderStatusKey(order.status))}${order.cancelReason ? ` — ${order.cancelReason}` : ''}${order.fundsStatus === 'refunded' && isBuyer ? `\n${t('orders.refunded')}` : ''}`} />
+      ) : order.status === 'pending_deposit' ? (
+        <Notice tone="info" text={t('orders.depositDue', { minutes: Math.max(1, Math.ceil((new Date(order.depositDueAt).getTime() - Date.now()) / 60000)) })} />
+      ) : (
         <View testID="timeline" style={{ padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, gap: space.md }}>
           <AppText variant="label" style={{ fontSize: 15 }}>{t('orders.tracking')}</AppText>
           {steps.map((step, index) => {

@@ -1,6 +1,6 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { Prisma, type Order as DbOrder, type OrderEvent, type OrderStatus, type User } from '@prisma/client';
-import type { AddressInput, CartLine, CheckoutQuote, Order, OrderItemInput } from '@be3li/shared';
+import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Prisma, type Order as DbOrder, type OrderEvent, type OrderItem, type OrderStatus, type User } from '@prisma/client';
+import type { AddressInput, CartLine, CheckoutQuote, Order, OrderItemInput, OrderLine } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { normalizePhone } from '../common/phone';
 import { ENV, type Env } from '../config/env';
@@ -9,44 +9,67 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/payment.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { deliveryFee, distanceKm, orderAmounts, type Amounts } from './money';
+import { deliveryFee, distanceKm, money, orderAmounts, type Amounts } from './money';
 
 type Tx = Prisma.TransactionClient;
 type FullOrder = DbOrder & {
   events: OrderEvent[];
   buyer: User;
   seller: User;
-  listing: { media: { uploadId: string }[] };
+  items: (OrderItem & { listing: { media: { uploadId: string }[] } })[];
 };
 
 const orderInclude = {
   events: { orderBy: { createdAt: 'asc' as const } },
   buyer: true,
   seller: true,
-  listing: { select: { media: { orderBy: { order: 'asc' as const }, take: 1, select: { uploadId: true } } } },
+  items: { include: { listing: { select: { media: { orderBy: { order: 'asc' as const }, take: 1, select: { uploadId: true } } } } } },
 };
+
+/** A new order waits this long for its deposit, then cancels itself. */
+const DEPOSIT_WINDOW_MS = 30 * 60 * 1000;
+const SWEEP_EVERY_MS = 60 * 1000;
+
+const lineDto = (i: PricedItem): OrderLine => ({
+  listingId: i.listingId,
+  title: i.title,
+  quantity: i.quantity,
+  unitPrice: i.unitPrice.toFixed(3),
+  lineTotal: i.lineTotal.toFixed(3),
+  coverImageId: i.coverImageId,
+});
 
 const PAGE_SIZE = 25;
 const invalid = (message: string) => new ApiError(400, 'order_invalid', message);
 const wrongState = (message = 'The order is not in a state that allows this') => new ApiError(409, 'order_state_invalid', message);
 const notFound = () => new ApiError(404, 'not_found', 'Order not found');
 
-interface PricedLine {
+interface PricedItem {
   listingId: string;
-  sellerId: string;
   title: string;
   quantity: number;
+  unitPrice: Prisma.Decimal;
+  lineTotal: Prisma.Decimal;
+  coverImageId: string | null;
+}
+
+/** One order to be: everything bought from one seller with one way of handing it over. */
+interface PricedOrder {
+  sellerId: string;
+  sellerName: string;
   delivery: boolean;
   distanceKm: number | null;
   pickup: { lat: number; lng: number; address: string } | null;
+  items: PricedItem[];
   amounts: Amounts;
   depositPercent: number;
   commissionPercent: number;
 }
 
 @Injectable()
-export class OrdersService {
+export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Orders');
+  private sweeper?: NodeJS.Timeout;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -55,6 +78,17 @@ export class OrdersService {
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
     @Inject(ENV) private readonly env: Env,
   ) {}
+
+  /** Unpaid orders are cancelled in the background once their deposit window closes. */
+  onModuleInit() {
+    if (this.env.nodeEnv === 'test') return;
+    this.sweeper = setInterval(() => void this.expireUnpaid().catch((e) => this.logger.error(`Expiry sweep failed: ${e}`)), SWEEP_EVERY_MS);
+    this.sweeper.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.sweeper) clearInterval(this.sweeper);
+  }
 
   // ---------- addresses ----------
 
@@ -125,46 +159,65 @@ export class OrdersService {
     return listing;
   }
 
-  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number }): Promise<PricedLine[]> {
+  /**
+   * Prices a basket and splits it into orders: items from the same seller that
+   * are delivered by be3li travel together and pay one delivery fee.
+   */
+  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number }): Promise<PricedOrder[]> {
     if (new Set(items.map((i) => i.listingId)).size !== items.length) throw invalid('The same listing appears twice');
     const settings = await this.settings.all();
-    const lines: PricedLine[] = [];
+
+    const groups = new Map<string, { sellerId: string; delivery: boolean; items: PricedItem[] }>();
     for (const item of items) {
       const listing = await this.purchasable(user, item.listingId, item.quantity);
-      let km: number | null = null;
-      let fee = new Prisma.Decimal(0);
-      let pickup: PricedLine['pickup'] = null;
+      const key = `${listing.sellerId}:${listing.deliveryEnabled}`;
+      const group = groups.get(key) ?? { sellerId: listing.sellerId, delivery: listing.deliveryEnabled, items: [] };
+      const cover = await this.prisma.listingMedia.findFirst({ where: { listingId: listing.id }, orderBy: { order: 'asc' } });
+      group.items.push({
+        listingId: listing.id,
+        title: listing.title,
+        quantity: item.quantity,
+        unitPrice: listing.price,
+        lineTotal: money(listing.price.mul(item.quantity)),
+        coverImageId: cover?.uploadId ?? null,
+      });
+      groups.set(key, group);
+    }
+
+    const orders: PricedOrder[] = [];
+    for (const group of groups.values()) {
+      const seller = await this.prisma.user.findUniqueOrThrow({ where: { id: group.sellerId } });
       const application = await this.prisma.sellerApplication.findFirst({
-        where: { userId: listing.sellerId, status: 'approved' },
+        where: { userId: group.sellerId, status: 'approved' },
         orderBy: { createdAt: 'desc' },
       });
-      if (application) pickup = { lat: application.pickupLat, lng: application.pickupLng, address: application.pickupAddress };
-      if (listing.deliveryEnabled) {
+      const pickup = application ? { lat: application.pickupLat, lng: application.pickupLng, address: application.pickupAddress } : null;
+      let km: number | null = null;
+      let fee = new Prisma.Decimal(0);
+      if (group.delivery) {
         // Delivery is priced from the seller's pickup point to the buyer's address.
         if (!pickup) throw invalid('This seller has no pickup location yet');
         km = Math.round(distanceKm(pickup, address) * 10) / 10;
         fee = deliveryFee(km, settings.deliveryBaseFee, settings.deliveryFeePerKm);
       }
-      lines.push({
-        listingId: listing.id,
-        sellerId: listing.sellerId,
-        title: listing.title,
-        quantity: item.quantity,
-        delivery: listing.deliveryEnabled,
+      orders.push({
+        sellerId: group.sellerId,
+        sellerName: seller.businessName ?? seller.name ?? '',
+        delivery: group.delivery,
         distanceKm: km,
         pickup,
+        items: group.items,
         depositPercent: settings.depositPercent,
         commissionPercent: settings.commissionPercent,
         amounts: orderAmounts({
-          unitPrice: listing.price,
-          quantity: item.quantity,
+          itemsTotal: group.items.reduce((sum, i) => sum.add(i.lineTotal), new Prisma.Decimal(0)),
           deliveryFee: fee,
           depositPercent: settings.depositPercent,
           commissionPercent: settings.commissionPercent,
         }),
       });
     }
-    return lines;
+    return orders;
   }
 
   private async address(user: User, addressId: string) {
@@ -174,21 +227,19 @@ export class OrdersService {
   }
 
   async quote(user: User, items: OrderItemInput[], addressId: string): Promise<CheckoutQuote> {
-    const lines = await this.price(user, items, await this.address(user, addressId));
-    const sum = (pick: (a: Amounts) => Prisma.Decimal) => lines.reduce((total, l) => total.add(pick(l.amounts)), new Prisma.Decimal(0)).toFixed(3);
+    const orders = await this.price(user, items, await this.address(user, addressId));
+    const sum = (pick: (a: Amounts) => Prisma.Decimal) => orders.reduce((total, o) => total.add(pick(o.amounts)), new Prisma.Decimal(0)).toFixed(3);
     return {
-      lines: lines.map((l) => ({
-        listingId: l.listingId,
-        title: l.title,
-        quantity: l.quantity,
-        delivery: l.delivery,
-        distanceKm: l.distanceKm,
-        depositPercent: l.depositPercent,
-        unitPrice: l.amounts.unitPrice.toFixed(3),
-        itemsTotal: l.amounts.itemsTotal.toFixed(3),
-        deliveryFee: l.amounts.deliveryFee.toFixed(3),
-        depositAmount: l.amounts.depositAmount.toFixed(3),
-        remainingAmount: l.amounts.remainingAmount.toFixed(3),
+      orders: orders.map((o) => ({
+        sellerName: o.sellerName,
+        items: o.items.map(lineDto),
+        delivery: o.delivery,
+        distanceKm: o.distanceKm,
+        depositPercent: o.depositPercent,
+        itemsTotal: o.amounts.itemsTotal.toFixed(3),
+        deliveryFee: o.amounts.deliveryFee.toFixed(3),
+        depositAmount: o.amounts.depositAmount.toFixed(3),
+        remainingAmount: o.amounts.remainingAmount.toFixed(3),
       })),
       depositTotal: sum((a) => a.depositAmount),
       remainingTotal: sum((a) => a.remainingAmount),
@@ -197,38 +248,80 @@ export class OrdersService {
 
   // ---------- placing and paying ----------
 
-  /** One order per item. Each waits for its deposit; nothing is reserved or confirmed yet. */
+  /**
+   * One order per seller. Each waits up to 30 minutes for its deposit; until
+   * then nothing is reserved and the seller sees nothing.
+   */
   async place(user: User, items: OrderItemInput[], addressId: string): Promise<Order[]> {
     const address = await this.address(user, addressId);
-    const lines = await this.price(user, items, address);
+    const priced = await this.price(user, items, address);
     const snapshot: AddressInput = { label: address.label, city: address.city, details: address.details, phone: address.phone, lat: address.lat, lng: address.lng };
+    const depositDueAt = new Date(Date.now() + DEPOSIT_WINDOW_MS);
 
     const ids = await this.prisma.$transaction(async (tx) => {
       const created: string[] = [];
-      for (const line of lines) {
+      for (const o of priced) {
         const order = await tx.order.create({
           data: {
             buyerId: user.id,
-            sellerId: line.sellerId,
-            listingId: line.listingId,
-            listingTitle: line.title,
-            quantity: line.quantity,
-            delivery: line.delivery,
-            distanceKm: line.distanceKm,
-            depositPercent: line.depositPercent,
-            commissionPercent: line.commissionPercent,
-            ...line.amounts,
+            sellerId: o.sellerId,
+            delivery: o.delivery,
+            distanceKm: o.distanceKm,
+            depositPercent: o.depositPercent,
+            commissionPercent: o.commissionPercent,
+            ...o.amounts,
+            depositDueAt,
             address: snapshot as unknown as Prisma.InputJsonValue,
-            pickup: (line.pickup ?? {}) as Prisma.InputJsonValue,
+            pickup: (o.pickup ?? {}) as Prisma.InputJsonValue,
+            items: { create: o.items.map(({ coverImageId: _cover, ...item }) => item) },
             events: { create: { status: 'pending_deposit', actorId: user.id } },
           },
         });
         created.push(order.id);
       }
-      await tx.cartItem.deleteMany({ where: { userId: user.id, listingId: { in: lines.map((l) => l.listingId) } } });
+      await tx.cartItem.deleteMany({ where: { userId: user.id, listingId: { in: items.map((i) => i.listingId) } } });
       return created;
     });
     return Promise.all(ids.map((id) => this.load(id).then((o) => this.toDto(o, user))));
+  }
+
+  /**
+   * Cancels orders whose deposit window has closed. Nothing was paid or
+   * reserved for them, so there is nothing to give back.
+   */
+  async expireUnpaid(now = new Date()): Promise<number> {
+    const overdue = await this.prisma.order.findMany({ where: { status: 'pending_deposit', depositDueAt: { lte: now } }, take: 200 });
+    let expired = 0;
+    for (const order of overdue) {
+      await this.prisma.$transaction(async (tx) => {
+        const moved = await tx.order.updateMany({ where: { id: order.id, status: 'pending_deposit' }, data: { status: 'cancelled', cancelledBy: 'system' } });
+        if (moved.count === 0) return; // paid or cancelled in the meantime
+        await tx.orderEvent.create({ data: { orderId: order.id, status: 'cancelled' } });
+        await this.notifications.notify(order.buyerId, 'order_update', { number: order.number, status: 'cancelled', orderId: order.id }, tx);
+        expired++;
+      });
+    }
+    return expired;
+  }
+
+  /** Takes every item of an order out of stock, all or nothing. */
+  private reserve(order: DbOrder & { items: OrderItem[] }) {
+    return this.prisma.$transaction(async (tx) => {
+      for (const item of order.items) {
+        // The listing must still be on sale, and the stock is taken atomically.
+        const taken = await tx.listing.updateMany({
+          where: { AND: [PUBLIC_LISTING, { id: item.listingId, quantity: { gte: item.quantity } }] },
+          data: { quantity: { decrement: item.quantity } },
+        });
+        if (taken.count === 0) throw new ApiError(409, 'out_of_stock', `"${item.title}" is no longer available`);
+      }
+    });
+  }
+
+  private async restock(tx: Tx, orderId: string): Promise<void> {
+    for (const item of await tx.orderItem.findMany({ where: { orderId } })) {
+      await tx.listing.update({ where: { id: item.listingId }, data: { quantity: { increment: item.quantity } } });
+    }
   }
 
   /**
@@ -237,18 +330,17 @@ export class OrdersService {
    * successful charge, the charge is refunded.
    */
   async payDeposit(user: User, id: string): Promise<Order> {
-    const order = await this.prisma.order.findFirst({ where: { id, buyerId: user.id } });
+    const order = await this.prisma.order.findFirst({ where: { id, buyerId: user.id }, include: { items: true } });
     if (!order) throw notFound();
+    if (order.status === 'pending_deposit' && order.depositDueAt <= new Date()) {
+      await this.expireUnpaid();
+      throw wrongState('The time to pay the deposit has passed; the order was cancelled');
+    }
     if (order.status !== 'pending_deposit') throw wrongState('The deposit was already paid or the order was cancelled');
     const { currency } = await this.settings.all();
 
-    // The listing must still be on sale, and the stock is taken atomically.
-    const reserved = await this.prisma.listing.updateMany({
-      where: { AND: [PUBLIC_LISTING, { id: order.listingId, quantity: { gte: order.quantity } }] },
-      data: { quantity: { decrement: order.quantity } },
-    });
-    if (reserved.count === 0) throw new ApiError(409, 'out_of_stock', 'This item is no longer available');
-    const release = () => this.prisma.listing.update({ where: { id: order.listingId }, data: { quantity: { increment: order.quantity } } });
+    await this.reserve(order);
+    const release = () => this.prisma.$transaction((tx) => this.restock(tx, id));
 
     let charge;
     try {
@@ -352,9 +444,7 @@ export class OrdersService {
       await tx.payment.create({ data: { orderId: order.id, kind: 'refund', amount: payment.amount, currency, provider: this.payments.name, providerRef: refund.ref, status: 'succeeded' } });
     }
     // Stock was only taken once the deposit was paid.
-    if (order.status !== 'pending_deposit') {
-      await tx.listing.update({ where: { id: order.listingId }, data: { quantity: { increment: order.quantity } } });
-    }
+    if (order.status !== 'pending_deposit') await this.restock(tx, order.id);
   }
 
   private async findFor(user: User, id: string): Promise<DbOrder> {
@@ -465,11 +555,13 @@ export class OrdersService {
   }
 
   async get(user: User, id: string): Promise<Order> {
+    await this.expireUnpaid();
     await this.findFor(user, id);
     return this.toDto(await this.load(id), user);
   }
 
   async mine(user: User): Promise<Order[]> {
+    await this.expireUnpaid();
     const rows = await this.prisma.order.findMany({ where: { buyerId: user.id }, include: orderInclude, orderBy: { createdAt: 'desc' }, take: 100 });
     return rows.map((o) => this.toDto(o, user));
   }
@@ -492,11 +584,7 @@ export class OrdersService {
       number: o.number,
       status: o.status,
       fundsStatus: o.fundsStatus,
-      listingId: o.listingId,
-      listingTitle: o.listingTitle,
-      coverImageId: o.listing.media[0]?.uploadId ?? null,
-      quantity: o.quantity,
-      unitPrice: o.unitPrice.toFixed(3),
+      items: o.items.map((i) => lineDto({ ...i, coverImageId: i.listing.media[0]?.uploadId ?? null })),
       itemsTotal: o.itemsTotal.toFixed(3),
       delivery: o.delivery,
       distanceKm: o.distanceKm,
@@ -509,7 +597,9 @@ export class OrdersService {
       seller: { id: o.sellerId, businessName: o.seller.businessName ?? o.seller.name ?? '' },
       buyer: { id: o.buyerId, name: o.buyer.name, phone: o.buyer.phone },
       cancelReason: o.cancelReason,
+      cancelledBy: o.cancelledBy,
       issueReason: o.issueReason,
+      depositDueAt: o.depositDueAt.toISOString(),
       events: o.events.map((e) => ({ status: e.status, note: e.note, createdAt: e.createdAt.toISOString() })),
       createdAt: o.createdAt.toISOString(),
       // What the platform keeps and what the seller gets is not the buyer's business.

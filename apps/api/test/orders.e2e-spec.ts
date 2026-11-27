@@ -1,3 +1,4 @@
+import { OrdersService } from '../src/orders/orders.service';
 import { createTestApp, type TestApp } from './helpers';
 
 const PNG = (seed: number) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, seed)]);
@@ -113,17 +114,18 @@ describe('Cart, orders, deposit and payments', () => {
     it('quotes deposit now, remaining later, and a delivery fee by distance', async () => {
       const l = await listing({ price: '45.500' });
       const quote = (await t.http().post('/checkout/quote').set(buyer.auth).send({ items: [{ listingId: l.id, quantity: 2 }], addressId }).expect(200)).body;
-      const line = quote.lines[0];
+      const line = quote.orders[0];
       expect(line.distanceKm).toBeCloseTo(10, 0);
       // 1.5 base + 0.25 × 10 km = 4.000
-      expect(line).toMatchObject({ itemsTotal: '91.000', deliveryFee: '4.000', depositPercent: 10, depositAmount: '9.100', remainingAmount: '85.900', delivery: true });
+      expect(line).toMatchObject({ sellerName: 'متجر النور', itemsTotal: '91.000', deliveryFee: '4.000', depositPercent: 10, depositAmount: '9.100', remainingAmount: '85.900', delivery: true });
+      expect(line.items).toEqual([expect.objectContaining({ title: 'سماعات لاسلكية أصلية', quantity: 2, unitPrice: '45.500', lineTotal: '91.000' })]);
       expect(quote).toMatchObject({ depositTotal: '9.100', remainingTotal: '85.900' });
     });
 
     it('charges no delivery fee when the listing has no be3li delivery', async () => {
       const l = await listing({ deliveryEnabled: false });
       const quote = (await t.http().post('/checkout/quote').set(buyer.auth).send({ items: [{ listingId: l.id, quantity: 1 }], addressId }).expect(200)).body;
-      expect(quote.lines[0]).toMatchObject({ delivery: false, deliveryFee: '0.000', distanceKm: null, depositAmount: '10.000', remainingAmount: '90.000' });
+      expect(quote.orders[0]).toMatchObject({ delivery: false, deliveryFee: '0.000', distanceKm: null, depositAmount: '10.000', remainingAmount: '90.000' });
     });
 
     it('uses the rates the admin team set, for new orders only', async () => {
@@ -148,21 +150,95 @@ describe('Cart, orders, deposit and payments', () => {
   });
 
   describe('placing an order', () => {
-    it('creates one order per item, waiting for its deposit, and empties the cart', async () => {
+    it('puts items from the same seller in one order with a single delivery fee, and empties the cart', async () => {
       const [a, b] = [await listing(), await listing({ title: 'شاحن سريع أصلي', price: '20' })];
       await t.http().put(`/cart/${a.id}`).set(buyer.auth).send({ quantity: 1 }).expect(204);
-      const res = await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: a.id, quantity: 1 }, { listingId: b.id, quantity: 2 }], addressId });
+      const items = [{ listingId: a.id, quantity: 1 }, { listingId: b.id, quantity: 2 }];
+      const quote = (await t.http().post('/checkout/quote').set(buyer.auth).send({ items, addressId }).expect(200)).body;
+      expect(quote.orders).toHaveLength(1);
+      expect(quote.orders[0]).toMatchObject({ itemsTotal: '140.000', deliveryFee: '4.000', depositAmount: '14.000', remainingAmount: '130.000' });
+
+      const res = await t.http().post('/orders').set(buyer.auth).send({ items, addressId });
       expect(res.status).toBe(201);
-      expect(res.body).toHaveLength(2);
-      expect(res.body[0]).toMatchObject({ status: 'pending_deposit', fundsStatus: 'none', listingTitle: 'سماعات لاسلكية أصلية', address: expect.objectContaining({ city: 'عمّان' }) });
-      expect(res.body[0].number).toBeGreaterThanOrEqual(1001);
-      expect(res.body[1].itemsTotal).toBe('40.000');
+      expect(res.body).toHaveLength(1);
+      const order = res.body[0];
+      expect(order).toMatchObject({ status: 'pending_deposit', fundsStatus: 'none', itemsTotal: '140.000', deliveryFee: '4.000', address: expect.objectContaining({ city: 'عمّان' }) });
+      expect(order.items.map((i: { title: string; quantity: number }) => [i.title, i.quantity])).toEqual([['سماعات لاسلكية أصلية', 1], ['شاحن سريع أصلي', 2]]);
+      expect(order.number).toBeGreaterThanOrEqual(1001);
       expect((await t.http().get('/cart').set(buyer.auth)).body).toEqual([]);
-      // Nothing is reserved and the seller sees nothing until a deposit is paid.
+      // Nothing is reserved and the seller sees nothing until the deposit is paid.
       expect(await stock(a.id)).toBe(3);
       expect((await t.http().get('/seller/orders').set(seller.auth).expect(200)).body).toEqual([]);
-      await t.http().get(`/orders/${res.body[0].id}`).set(seller.auth).expect(404);
+      await t.http().get(`/orders/${order.id}`).set(seller.auth).expect(404);
       expect(t.payments.charges).toEqual([]);
+
+      // One deposit confirms the whole order and takes both items out of stock.
+      await act(buyer, order.id, 'pay-deposit').expect(200);
+      expect(t.payments.charges.map((c) => c.amount)).toEqual(['14.000']);
+      expect([await stock(a.id), await stock(b.id)]).toEqual([2, 1]);
+      // Cancelling gives both back.
+      await act(buyer, order.id, 'cancel', { reason: 'غيّرت رأيي' }).expect(200);
+      expect([await stock(a.id), await stock(b.id)]).toEqual([3, 3]);
+    });
+
+    it('makes separate orders for different sellers, each with its own delivery', async () => {
+      const other = await makeSeller('+962790000074', 'متجر ثاني');
+      const [a, b] = [await listing(), await listing({ title: 'كنبة زاوية مودرن', description: 'كنبة زاوية قماش تركي لون بيج.', price: '200' }, other)];
+      const res = await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: a.id, quantity: 1 }, { listingId: b.id, quantity: 1 }], addressId }).expect(201);
+      expect(res.body).toHaveLength(2);
+      expect(res.body.map((o: { seller: { businessName: string }; deliveryFee: string }) => [o.seller.businessName, o.deliveryFee])).toEqual([['متجر النور', '4.000'], ['متجر ثاني', '4.000']]);
+    });
+
+    it('keeps items the buyer collects from the seller apart from delivered ones', async () => {
+      const [a, b] = [await listing(), await listing({ title: 'طاولة مكتب خشب', description: 'طاولة مكتب خشب زان مع درجين.', deliveryEnabled: false })];
+      const res = await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: a.id, quantity: 1 }, { listingId: b.id, quantity: 1 }], addressId }).expect(201);
+      expect(res.body.map((o: { delivery: boolean; deliveryFee: string }) => [o.delivery, o.deliveryFee])).toEqual([[true, '4.000'], [false, '0.000']]);
+    });
+
+    it('does not reserve part of an order when one item ran out', async () => {
+      const [a, b] = [await listing(), await listing({ title: 'شاحن سريع أصلي', quantity: 1 })];
+      const order = (await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: a.id, quantity: 2 }, { listingId: b.id, quantity: 1 }], addressId }).expect(201)).body[0];
+      await t.prisma.listing.update({ where: { id: b.id }, data: { quantity: 0 } });
+      const res = await act(buyer, order.id, 'pay-deposit');
+      expect(res.body.code).toBe('out_of_stock');
+      expect(await stock(a.id)).toBe(3);
+      expect(t.payments.charges).toEqual([]);
+    });
+
+    it('cancels an order whose deposit is not paid within 30 minutes', async () => {
+      const l = await listing();
+      const o = (await place(l.id)).body[0];
+      const due = new Date(o.depositDueAt).getTime() - Date.now();
+      expect(due).toBeGreaterThan(29 * 60 * 1000);
+      expect(due).toBeLessThanOrEqual(30 * 60 * 1000);
+
+      const orders = t.app.get(OrdersService);
+      // Still inside the window: nothing happens.
+      expect(await orders.expireUnpaid(new Date(Date.now() + 29 * 60 * 1000))).toBe(0);
+      expect((await order(o.id)).status).toBe('pending_deposit');
+
+      expect(await orders.expireUnpaid(new Date(Date.now() + 31 * 60 * 1000))).toBe(1);
+      expect(await order(o.id)).toMatchObject({ status: 'cancelled', cancelledBy: 'system', fundsStatus: 'none' });
+      expect((await notes(buyer))[0]).toMatchObject({ type: 'order_update', data: { status: 'cancelled', orderId: o.id } });
+      expect((await act(buyer, o.id, 'pay-deposit')).body.code).toBe('order_state_invalid');
+      expect(t.payments.charges).toEqual([]);
+      expect(await stock(l.id)).toBe(3);
+    });
+
+    it('refuses a deposit that arrives after the window, even before the sweep runs', async () => {
+      const l = await listing();
+      const o = (await place(l.id)).body[0];
+      await t.prisma.order.update({ where: { id: o.id }, data: { depositDueAt: new Date(Date.now() - 1000) } });
+      const res = await act(buyer, o.id, 'pay-deposit');
+      expect(res.status).toBe(409);
+      expect(t.payments.charges).toEqual([]);
+      expect((await order(o.id)).status).toBe('cancelled');
+    });
+
+    it('never expires an order whose deposit was paid', async () => {
+      const { id } = await confirmed();
+      expect(await t.app.get(OrdersService).expireUnpaid(new Date(Date.now() + 24 * 60 * 60 * 1000))).toBe(0);
+      expect((await order(id)).status).toBe('deposit_paid');
     });
 
     it('refuses buying your own listing, real estate, hidden or missing listings, and too many', async () => {

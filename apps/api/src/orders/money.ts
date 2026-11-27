@@ -24,7 +24,6 @@ export function deliveryFee(km: number, base: number, perKm: number): Dec {
 }
 
 export interface Amounts {
-  unitPrice: Dec;
   itemsTotal: Dec;
   deliveryFee: Dec;
   depositAmount: Dec;
@@ -34,24 +33,22 @@ export interface Amounts {
 }
 
 /**
- * The money of one order line.
- * - deposit: a share of the item price, paid online to confirm the order;
- * - remaining: the rest of the item price plus the delivery fee;
- * - commission: the platform's share of the item price (never of the delivery fee);
- * - seller payout: item price minus commission.
+ * The money of one order.
+ * - deposit: a share of the items' price, paid online to confirm the order;
+ * - remaining: the rest of the items' price plus the delivery fee;
+ * - commission: the platform's share of the items' price (never of the delivery fee);
+ * - seller payout: items' price minus commission.
  */
 export function orderAmounts(input: {
-  unitPrice: Dec;
-  quantity: number;
+  itemsTotal: Dec;
   deliveryFee: Dec;
   depositPercent: number;
   commissionPercent: number;
 }): Amounts {
-  const itemsTotal = money(input.unitPrice.mul(input.quantity));
+  const itemsTotal = money(input.itemsTotal);
   const depositAmount = percentOf(itemsTotal, input.depositPercent);
   const commissionAmount = percentOf(itemsTotal, input.commissionPercent);
   return {
-    unitPrice: input.unitPrice,
     itemsTotal,
     deliveryFee: input.deliveryFee,
     depositAmount,

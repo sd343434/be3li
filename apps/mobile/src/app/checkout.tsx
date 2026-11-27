@@ -72,12 +72,17 @@ export default function CheckoutScreen() {
         <View style={{ gap: space.md }}>
           <AppText variant="title" style={{ fontSize: 18 }}>{t('checkout.summary')}</AppText>
           {!quote && !error ? <ActivityIndicator color={colors.brand} /> : null}
-          {quote?.lines.map((line) => (
-            <View key={line.listingId} testID="quote-line" style={{ padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border }}>
-              <AppText variant="label" style={{ fontSize: 15, marginBottom: 4 }}>{`${line.title} × ${line.quantity}`}</AppText>
-              <MoneyRow label={t('checkout.items')} value={price(line.itemsTotal)} />
-              {line.delivery ? (
-                <MoneyRow testID="delivery-fee" label={t('checkout.deliveryFee', { km: line.distanceKm ?? 0 })} value={price(line.deliveryFee)} />
+          {quote?.orders.map((order, index) => (
+            <View key={index} testID="quote-order" style={{ padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border }}>
+              <AppText variant="label" style={{ fontSize: 15, marginBottom: 4 }}>{order.sellerName}</AppText>
+              {order.items.map((item) => (
+                <MoneyRow key={item.listingId} label={`${item.title} × ${item.quantity}`} value={price(item.lineTotal)} />
+              ))}
+              {order.delivery ? (
+                <>
+                  <MoneyRow testID="delivery-fee" label={t('checkout.deliveryFee', { km: order.distanceKm ?? 0 })} value={price(order.deliveryFee)} />
+                  {order.items.length > 1 ? <AppText variant="muted" style={{ fontSize: 13 }}>{t('checkout.oneDelivery')}</AppText> : null}
+                </>
               ) : (
                 <AppText variant="muted" style={{ fontSize: 13 }}>{t('checkout.pickupFromSeller')}</AppText>
               )}
@@ -85,7 +90,7 @@ export default function CheckoutScreen() {
           ))}
           {quote ? (
             <View style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
-              <MoneyRow testID="deposit-total" strong accent label={t('checkout.depositNow', { percent: quote.lines[0]?.depositPercent ?? 10 })} value={price(quote.depositTotal)} />
+              <MoneyRow testID="deposit-total" strong accent label={t('checkout.depositNow', { percent: quote.orders[0]?.depositPercent ?? 10 })} value={price(quote.depositTotal)} />
               <MoneyRow testID="remaining-total" label={t('checkout.remainingLater')} value={price(quote.remainingTotal)} />
               <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20, marginTop: space.sm }}>{t('checkout.depositNote')}</AppText>
             </View>
