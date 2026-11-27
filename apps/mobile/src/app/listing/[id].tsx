@@ -1,0 +1,171 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppText, Button, colors, Direction, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
+import { conditionKey, marketKey, type Listing } from '@be3li/shared';
+import { Badge } from '../../features/ListingCard';
+import { usePlatform } from '../../features/platform';
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <AppText variant="muted">{label}</AppText>
+      <AppText variant="label" style={{ flexShrink: 1 }}>{value}</AppText>
+    </View>
+  );
+}
+
+/** صفحة المنتج: معرض الصور، السعر، الحالة، الوصف، البائع. */
+export default function ListingScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { t, locale, rtl } = useI18n();
+  const { api, status } = useAuth();
+  const { price, isFavorite, toggleFavorite } = usePlatform();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const width = Math.min(windowWidth, 640);
+  const [listing, setListing] = useState<Listing | null | undefined>(undefined);
+  const [photo, setPhoto] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.listings
+      .get(id)
+      .catch(() => null)
+      .then((l) => !cancelled && setListing(l));
+    return () => {
+      cancelled = true;
+    };
+  }, [api, id, status]);
+
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const round = { width: touch.min, height: touch.min, borderRadius: touch.min / 2, backgroundColor: colors.white, alignItems: 'center' as const, justifyContent: 'center' as const };
+
+  if (listing === undefined) {
+    return (
+      <Direction style={{ backgroundColor: colors.screen, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator color={colors.brand} />
+      </Direction>
+    );
+  }
+  if (listing === null) {
+    return (
+      <Direction style={{ backgroundColor: colors.screen, paddingTop: insets.top + space.xl, padding: space.xl, gap: space.lg }}>
+        <AppText variant="title" style={{ textAlign: 'center' }}>{t('listing.notFound')}</AppText>
+        <Button variant="outline" label={t('nav.home')} onPress={() => router.replace('/')} />
+      </Direction>
+    );
+  }
+
+  const favorite = isFavorite(listing.id);
+  const name = (c: { nameAr: string; nameEn: string }) => (locale === 'ar' ? c.nameAr : c.nameEn);
+
+  return (
+    <Direction style={{ backgroundColor: colors.screen }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: space.xl, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <View>
+          <ScrollView
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onScroll={(e) => setPhoto(Math.round(Math.abs(e.nativeEvent.contentOffset.x) / width))}
+            scrollEventThrottle={32}
+          >
+            {listing.imageIds.map((imageId, index) => (
+              <Image
+                key={imageId}
+                testID="gallery-photo"
+                source={{ uri: api.mediaUrl(imageId) }}
+                accessibilityLabel={t('listing.photoOf', { n: index + 1, total: listing.imageIds.length })}
+                style={{ width, height: width, backgroundColor: colors.bg }}
+                resizeMode="cover"
+              />
+            ))}
+          </ScrollView>
+          {listing.imageIds.length > 1 ? (
+            <View style={{ position: 'absolute', bottom: space.md, alignSelf: 'center', backgroundColor: 'rgba(18,24,38,0.7)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 }}>
+              <AppText style={{ color: colors.white, fontSize: 12, lineHeight: 18, fontFamily: fonts.button }}>{`\u2066${photo + 1} / ${listing.imageIds.length}\u2069`}</AppText>
+            </View>
+          ) : null}
+          <View style={{ position: 'absolute', top: insets.top + space.sm, start: space.md, end: space.md, flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('admin.back')} onPress={back} style={round}>
+              <View style={{ transform: [{ scaleX: rtl ? 1 : -1 }] }}>
+                <Icon name="back" />
+              </View>
+            </Pressable>
+            <Pressable
+              testID="heart"
+              accessibilityRole="button"
+              accessibilityLabel={t(favorite ? 'listing.unfavorite' : 'listing.favorite')}
+              accessibilityState={{ selected: favorite }}
+              onPress={() => (status === 'signedIn' ? void toggleFavorite(listing.id) : router.push('/login'))}
+              style={round}
+            >
+              <Icon name="heart" color={favorite ? colors.brand : colors.ink} fill={favorite ? colors.brand : 'none'} />
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={{ padding: space.lg, gap: space.lg }}>
+          {listing.status === 'hidden' ? <Notice text={t('listing.hiddenByAdmin', { reason: listing.hiddenReason ?? '' })} /> : null}
+
+          <View style={{ gap: space.sm }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              <Badge label={t(marketKey(listing.market))} tone={listing.market} />
+              {listing.deliveryEnabled ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
+            </View>
+            <AppText variant="heading" accessibilityRole="header" style={{ fontSize: 24, lineHeight: 36 }}>
+              {listing.title}
+            </AppText>
+            <AppText testID="listing-price" style={{ fontFamily: fonts.heading, fontSize: 24, lineHeight: 36, color: colors.brandText }}>
+              {price(listing.price)}
+            </AppText>
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: colors.bg, borderRadius: radius.card, padding: space.lg }}>
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>
+              <AppText style={{ fontFamily: fonts.heading, fontSize: 18, color: colors.ink }}>{listing.seller.businessName.trim().charAt(0)}</AppText>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <AppText variant="label" style={{ fontSize: 16 }}>{listing.seller.businessName}</AppText>
+              {listing.seller.verified ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Icon name="shield" size={16} color={colors.usedText} />
+                  <AppText style={{ fontSize: 13, lineHeight: 20, color: colors.usedText }}>{t('listing.verified')}</AppText>
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          <View>
+            <AppText variant="title" style={{ fontSize: 18 }}>{t('listing.details')}</AppText>
+            <Row label={t('listing.category')} value={name(listing.category)} />
+            {listing.condition ? <Row label={t('listing.condition')} value={t(conditionKey(listing.condition))} /> : null}
+            <Row label={t('listing.city')} value={listing.city} />
+            <Row label={t('listing.quantity')} value={String(listing.quantity)} />
+            {listing.attributesSchema
+              .filter((field) => listing.attributes[field.key] !== undefined)
+              .map((field) => {
+                const raw = listing.attributes[field.key];
+                const option = field.options?.find((o) => o.value === raw);
+                const value = option ? name({ nameAr: option.labelAr, nameEn: option.labelEn }) : `${raw}${field.unit ? ` ${field.unit}` : ''}`;
+                return <Row key={field.key} label={name({ nameAr: field.labelAr, nameEn: field.labelEn })} value={value} />;
+              })}
+          </View>
+
+          <View style={{ gap: space.xs }}>
+            <AppText variant="title" style={{ fontSize: 18 }}>{t('listing.description')}</AppText>
+            <AppText>{listing.description}</AppText>
+          </View>
+        </View>
+      </ScrollView>
+
+      <View style={{ padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), borderTopWidth: 1, borderTopColor: colors.border, gap: space.xs, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+        <Button testID="buy-now" label={`${t('listing.buyNow')} · ${price(listing.price)}`} onPress={() => undefined} disabled />
+        <AppText variant="muted" style={{ textAlign: 'center', fontSize: 12, lineHeight: 18 }}>{t('listing.buySoon')}</AppText>
+      </View>
+    </Direction>
+  );
+}

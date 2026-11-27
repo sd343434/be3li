@@ -208,8 +208,12 @@ export function createApiClient(options: ApiClientOptions) {
         const qs = params.toString();
         return parse(await raw(`/listings${qs ? `?${qs}` : ''}`, { method: 'GET' }));
       },
-      /** Public detail. */
+      /**
+       * Public detail. When signed in, the request carries the session so an
+       * owner can also open their own hidden listing.
+       */
       async get(id: string): Promise<Listing> {
+        if (await options.tokens.get()) return authed<Listing>(`/listings/${id}`);
         return parse(await raw(`/listings/${id}`, { method: 'GET' }));
       },
       create: (input: ListingInput) => post<Listing>('/listings', input),

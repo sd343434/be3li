@@ -43,7 +43,7 @@ export default function NotificationsPage() {
             <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {items.map((n) => (
                 <li key={n.id} className="card" style={n.readAt ? { background: 'var(--color-surface)', border: '1px solid var(--color-border)' } : undefined}>
-                  <p>{t(notificationKey(n.type))}</p>
+                  <p>{t(notificationKey(n.type), { title: n.data.title ?? '' })}</p>
                   {n.data.reason ? <p className="muted">{t('notif.reason', { reason: n.data.reason })}</p> : null}
                   <p className="hint">{date.format(new Date(n.createdAt))}</p>
                 </li>

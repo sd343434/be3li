@@ -60,7 +60,7 @@ export default function NotificationsScreen() {
                 gap: space.xs,
               }}
             >
-              <AppText>{t(notificationKey(n.type))}</AppText>
+              <AppText>{t(notificationKey(n.type), { title: n.data.title ?? '' })}</AppText>
               {n.data.reason ? <AppText variant="muted">{t('notif.reason', { reason: n.data.reason })}</AppText> : null}
               <AppText variant="muted" style={{ fontSize: 13 }}>{date.format(new Date(n.createdAt))}</AppText>
             </View>

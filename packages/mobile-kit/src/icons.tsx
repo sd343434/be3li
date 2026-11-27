@@ -1,7 +1,7 @@
 import Svg, { Circle, Path } from 'react-native-svg';
 import { colors } from './theme';
 
-export type IconName = 'home' | 'reels' | 'plus' | 'auction' | 'account' | 'bell' | 'box' | 'back' | 'pin' | 'file' | 'check' | 'shield';
+export type IconName = 'home' | 'reels' | 'plus' | 'auction' | 'account' | 'bell' | 'box' | 'heart' | 'search' | 'sliders' | 'close' | 'image' | 'truck' | 'trash' | 'chevron' | 'back' | 'pin' | 'file' | 'check' | 'shield';
 
 /** Outline icons, 2px stroke on a 24px grid (وثيقة المنتج، القسم 8). */
 const PATHS: Record<IconName, string[]> = {
@@ -11,6 +11,14 @@ const PATHS: Record<IconName, string[]> = {
   auction: ['M13 5 L19 11', 'M10 8 L16 14', 'M14.5 6.5 L8.5 12.5', 'M11.5 12.5 L4 20', 'M13 20 H20'],
   account: ['M5 20 A7 7 0 0 1 19 20'],
   bell: ['M6 17 V11 A6 6 0 0 1 18 11 V17 Z', 'M4 17 H20', 'M10 20 H14'],
+  heart: ['M12 20 C12 20 4 15 4 9.2 A4.2 4.2 0 0 1 12 7.2 A4.2 4.2 0 0 1 20 9.2 C20 15 12 20 12 20 Z'],
+  search: ['M11 18 A7 7 0 1 0 11 4 A7 7 0 0 0 11 18 Z', 'M16.5 16.5 L20 20'],
+  sliders: ['M4 7 H14', 'M18 7 H20', 'M4 17 H6', 'M10 17 H20', 'M16 5 V9', 'M8 15 V19'],
+  close: ['M6 6 L18 18', 'M18 6 L6 18'],
+  image: ['M5 5 H19 V19 H5 Z', 'M5 16 L9.5 11.5 L13 15 L15.5 12.5 L19 16'],
+  truck: ['M19 12 H5', 'M11 6 L5 12 L11 18'],
+  trash: ['M5 7 H19', 'M9 7 V4 H15 V7', 'M7 7 L8 20 H16 L17 7'],
+  chevron: ['M9 6 L15 12 L9 18'],
   back: ['M5 12 H19', 'M13 6 L19 12 L13 18'],
   pin: ['M12 21 C12 21 5 14.5 5 9.5 A7 7 0 0 1 19 9.5 C19 14.5 12 21 12 21 Z', 'M12 7.5 A2.2 2.2 0 1 1 11.99 7.5'],
   file: ['M7 3 H14 L18 7 V21 H7 Z', 'M14 3 V7 H18', 'M10 13 H15', 'M10 17 H15'],
@@ -19,11 +27,22 @@ const PATHS: Record<IconName, string[]> = {
   box: ['M4 8 L12 4 L20 8 V16 L12 20 L4 16 Z', 'M4 8 L12 12 L20 8', 'M12 12 V20'],
 };
 
-export function Icon({ name, size = 24, color = colors.ink }: { name: IconName; size?: number; color?: string }) {
+export function Icon({
+  name,
+  size = 24,
+  color = colors.ink,
+  fill = 'none',
+}: {
+  name: IconName;
+  size?: number;
+  color?: string;
+  /** Fill colour, for a solid heart. */
+  fill?: string;
+}) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       {PATHS[name].map((d) => (
-        <Path key={d} d={d} stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+        <Path key={d} d={d} fill={fill} stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       ))}
       {name === 'account' ? <Circle cx={12} cy={8} r={4} stroke={color} strokeWidth={2} /> : null}
     </Svg>

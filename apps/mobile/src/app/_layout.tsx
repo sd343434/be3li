@@ -5,6 +5,8 @@ import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, colors, I18nProvider } from '@be3li/mobile-kit';
 
+import { PlatformProvider } from '../features/platform';
+
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export default function RootLayout() {
@@ -23,8 +25,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <I18nProvider>
         <AuthProvider app="mobile" baseUrl={API_URL}>
-          <StatusBar style="dark" />
-          <Slot />
+          <PlatformProvider>
+            <StatusBar style="dark" />
+            <Slot />
+          </PlatformProvider>
         </AuthProvider>
       </I18nProvider>
     </SafeAreaProvider>
