@@ -1,4 +1,12 @@
 import type {
+  AdminCourier,
+  Courier,
+  CourierHome,
+  CourierInput,
+  DeliverySpeed,
+  DeliveryStatus,
+  DeliveryTask,
+  OrderDelivery,
   Address,
   AddressInput,
   AdminListing,
@@ -246,9 +254,13 @@ export function createApiClient(options: ApiClientOptions) {
 
     orders: {
       /** Prices an order before it is placed: delivery fee, deposit now, remaining later. */
-      quote: (items: OrderItemInput[], addressId: string) => post<CheckoutQuote>('/checkout/quote', { items, addressId }),
+      quote: (items: OrderItemInput[], addressId: string, deliverySpeed: DeliverySpeed = 'next_day') =>
+        post<CheckoutQuote>('/checkout/quote', { items, addressId, deliverySpeed }),
       /** Places one order per item, each waiting for its deposit. */
-      place: (items: OrderItemInput[], addressId: string) => post<Order[]>('/orders', { items, addressId }),
+      place: (items: OrderItemInput[], addressId: string, deliverySpeed: DeliverySpeed = 'next_day') =>
+        post<Order[]>('/orders', { items, addressId, deliverySpeed }),
+      /** The courier, the confirmation code and (while on the way) where the courier is. */
+      delivery: (id: string) => authed<OrderDelivery | null>(`/orders/${id}/delivery`),
       payDeposit: (id: string) => post<Order>(`/orders/${id}/pay-deposit`),
       payRemaining: (id: string) => post<Order>(`/orders/${id}/pay-remaining`),
       mine: () => authed<Order[]>('/orders'),
@@ -260,6 +272,25 @@ export function createApiClient(options: ApiClientOptions) {
       /** «استلمت الطلب كما كان موضّح بالإعلان» — releases the money to the seller. */
       confirmReceived: (id: string) => post<Order>(`/orders/${id}/confirm-received`),
       reportIssue: (id: string, reason: string) => post<Order>(`/orders/${id}/report-issue`, { reason }),
+    },
+
+    /** The courier app. */
+    courier: {
+      home: () => authed<CourierHome>('/courier/home'),
+      setAvailable: (available: boolean) => post<Courier>('/courier/availability', { available }),
+      sendLocation: (lat: number, lng: number) => post<void>('/courier/location', { lat, lng }),
+      accept: (taskId: string) => post<DeliveryTask>(`/courier/tasks/${taskId}/accept`),
+      reject: (taskId: string) => post<void>(`/courier/tasks/${taskId}/reject`),
+      pickedUp: (taskId: string) => post<DeliveryTask>(`/courier/tasks/${taskId}/picked-up`),
+      onTheWay: (taskId: string) => post<DeliveryTask>(`/courier/tasks/${taskId}/out-for-delivery`),
+      /** Proof of delivery: a photo and the code the buyer gives at the door. */
+      deliver: (taskId: string, input: { code: string; proofUploadId: string }) =>
+        post<DeliveryTask>(`/courier/tasks/${taskId}/deliver`, input),
+      uploadProof(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
+        const form = new FormData();
+        form.append('file', file as Blob);
+        return authed<UploadRef>('/uploads?purpose=delivery_proof', { method: 'POST', body: form });
+      },
     },
 
     favorites: {
@@ -300,6 +331,14 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      listCouriers: () => authed<AdminCourier[]>('/admin/couriers'),
+      createCourier: (input: CourierInput) => post<AdminCourier>('/admin/couriers', input),
+      /** Records that the courier handed the collected cash to the platform. */
+      settleCourier: (courierId: string) => post<AdminCourier>(`/admin/couriers/${courierId}/settle`),
+      listDeliveries: (status?: DeliveryStatus | 'open') =>
+        authed<DeliveryTask[]>(`/admin/deliveries${status ? `?status=${status}` : ''}`),
+      assignDelivery: (deliveryId: string, courierId: string) =>
+        post<DeliveryTask>(`/admin/deliveries/${deliveryId}/assign`, { courierId }),
       getSettings: () => authed<AdminSettings>('/admin/settings'),
       updateSettings: (input: Partial<AdminSettings>) => patch<AdminSettings>('/admin/settings', input),
       listOrders: (query: { status?: OrderStatus | 'issues'; page?: number } = {}) => {

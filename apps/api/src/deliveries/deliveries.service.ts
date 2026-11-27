@@ -1,0 +1,305 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { Prisma, type CourierProfile, type Delivery, type Order, type OrderItem, type User } from '@prisma/client';
+import type {
+  AdminCourier,
+  Courier,
+  CourierHome,
+  CourierInput,
+  DeliveryStatus,
+  DeliveryTask,
+  OrderDelivery,
+  Place,
+  UploadRef,
+} from '@be3li/shared';
+import { ApiError } from '../common/api-error';
+import { normalizePhone } from '../common/phone';
+import { ENV, type Env } from '../config/env';
+import { OrdersService } from '../orders/orders.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { DispatchService } from './dispatch.service';
+
+type FullDelivery = Delivery & {
+  order: Order & { items: OrderItem[]; buyer: User; seller: User };
+  courier: User | null;
+};
+
+const taskInclude = { order: { include: { items: true, buyer: true, seller: true } }, courier: true };
+const OPEN: DeliveryStatus[] = ['unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery'];
+const wrongState = () => new ApiError(409, 'delivery_state_invalid', 'The task is not in a state that allows this');
+const notFound = () => new ApiError(404, 'not_found', 'Task not found');
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
+
+function courierDto(user: User, profile: CourierProfile): Courier {
+  return {
+    id: user.id,
+    phone: user.phone,
+    name: user.name,
+    isActive: user.isActive,
+    companyName: profile.companyName,
+    vehicleType: profile.vehicleType,
+    vehiclePlate: profile.vehiclePlate,
+    isAvailable: profile.isAvailable,
+    location:
+      profile.lastLat !== null && profile.lastLng !== null && profile.lastLocationAt
+        ? { lat: profile.lastLat, lng: profile.lastLng, at: profile.lastLocationAt.toISOString() }
+        : null,
+  };
+}
+
+function taskDto(d: FullDelivery): DeliveryTask {
+  const pickup = d.order.pickup as { lat?: number; lng?: number; address?: string };
+  const address = d.order.address as { lat: number; lng: number; city: string; details: string; phone: string };
+  const place = (lat: number, lng: number, text: string, name: string, phone: string): Place => ({ lat, lng, address: text, name, phone });
+  return {
+    id: d.id,
+    orderId: d.orderId,
+    orderNumber: d.order.number,
+    status: d.status,
+    speed: d.order.deliverySpeed === 'same_day' ? 'same_day' : 'next_day',
+    pickup: place(pickup.lat ?? 0, pickup.lng ?? 0, pickup.address ?? '', d.order.seller.businessName ?? d.order.seller.name ?? '', d.order.seller.phone),
+    dropoff: place(address.lat, address.lng, `${address.city} · ${address.details}`, d.order.buyer.name ?? '', address.phone),
+    distanceKm: d.order.distanceKm,
+    itemsCount: d.order.items.reduce((n, i) => n + i.quantity, 0),
+    itemsSummary: d.order.items.map((i) => `${i.title} × ${i.quantity}`).join('، '),
+    // Until the buyer pays online, the remaining amount is collected at the door.
+    cashToCollect: (d.status === 'delivered' ? d.cashCollected : d.order.remainingPaidVia ? new Prisma.Decimal(0) : d.order.remainingAmount).toFixed(3),
+    courierEarning: d.courierEarning.toFixed(3),
+    courier: d.courier ? { id: d.courier.id, name: d.courier.name, phone: d.courier.phone } : null,
+    createdAt: d.createdAt.toISOString(),
+    deliveredAt: d.deliveredAt?.toISOString() ?? null,
+  };
+}
+
+@Injectable()
+export class DeliveriesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orders: OrdersService,
+    private readonly dispatch: DispatchService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  private async profile(courier: User): Promise<CourierProfile> {
+    const profile = await this.prisma.courierProfile.findUnique({ where: { userId: courier.id } });
+    if (!profile) throw new ApiError(403, 'forbidden', 'This account has no courier profile');
+    return profile;
+  }
+
+  /** Cash collected at the door and not yet handed to the platform. */
+  private async cashInHand(courierId: string): Promise<Prisma.Decimal> {
+    const sum = await this.prisma.delivery.aggregate({ where: { courierId, status: 'delivered', settledAt: null }, _sum: { cashCollected: true } });
+    return sum._sum.cashCollected ?? new Prisma.Decimal(0);
+  }
+
+  // ---------- the courier app ----------
+
+  async home(courier: User): Promise<CourierHome> {
+    const profile = await this.profile(courier);
+    const today = startOfToday();
+    const [tasks, doneToday] = await Promise.all([
+      this.prisma.delivery.findMany({
+        where: { courierId: courier.id, OR: [{ status: { in: ['offered', 'accepted', 'picked_up', 'out_for_delivery'] } }, { status: 'delivered', deliveredAt: { gte: today } }] },
+        include: taskInclude,
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.delivery.aggregate({ where: { courierId: courier.id, status: 'delivered', deliveredAt: { gte: today } }, _count: true, _sum: { courierEarning: true } }),
+    ]);
+    const rank: Record<string, number> = { offered: 0, accepted: 1, picked_up: 1, out_for_delivery: 1, delivered: 2 };
+    return {
+      courier: courierDto(courier, profile),
+      summary: {
+        deliveredToday: doneToday._count,
+        earningsToday: (doneToday._sum.courierEarning ?? new Prisma.Decimal(0)).toFixed(3),
+        cashInHand: (await this.cashInHand(courier.id)).toFixed(3),
+      },
+      tasks: tasks.sort((a, b) => rank[a.status] - rank[b.status]).map(taskDto),
+    };
+  }
+
+  async setAvailable(courier: User, available: boolean): Promise<Courier> {
+    await this.profile(courier);
+    const profile = await this.prisma.courierProfile.update({ where: { userId: courier.id }, data: { isAvailable: available } });
+    return courierDto(courier, profile);
+  }
+
+  /** The position is recorded only while the courier is on shift. */
+  async setLocation(courier: User, lat: number, lng: number): Promise<void> {
+    const updated = await this.prisma.courierProfile.updateMany({
+      where: { userId: courier.id, isAvailable: true },
+      data: { lastLat: lat, lastLng: lng, lastLocationAt: new Date() },
+    });
+    if (updated.count === 0) throw new ApiError(409, 'courier_unavailable', 'Go available to share your location');
+  }
+
+  private async load(id: string): Promise<FullDelivery> {
+    return this.prisma.delivery.findUniqueOrThrow({ where: { id }, include: taskInclude });
+  }
+
+  /** A task that is this courier's, or 404 — other couriers' tasks do not exist for them. */
+  private async mine(courier: User, id: string): Promise<Delivery> {
+    const delivery = await this.prisma.delivery.findFirst({ where: { id, courierId: courier.id } });
+    if (!delivery) throw notFound();
+    return delivery;
+  }
+
+  async accept(courier: User, id: string): Promise<DeliveryTask> {
+    await this.mine(courier, id);
+    const moved = await this.prisma.delivery.updateMany({ where: { id, courierId: courier.id, status: 'offered' }, data: { status: 'accepted' } });
+    if (moved.count === 0) throw wrongState();
+    return taskDto(await this.load(id));
+  }
+
+  /** Turning a task down sends it on to the next courier (or back to the admin team). */
+  async reject(courier: User, id: string): Promise<void> {
+    await this.mine(courier, id);
+    const moved = await this.prisma.delivery.updateMany({
+      where: { id, courierId: courier.id, status: 'offered' },
+      data: { status: 'unassigned', courierId: null, rejectedBy: { push: courier.id } },
+    });
+    if (moved.count === 0) throw wrongState();
+    await this.dispatch.dispatch(id);
+  }
+
+  private async step(courier: User, id: string, from: DeliveryStatus, to: 'picked_up' | 'out_for_delivery'): Promise<DeliveryTask> {
+    const delivery = await this.mine(courier, id);
+    await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.delivery.updateMany({ where: { id, courierId: courier.id, status: from }, data: { status: to } });
+      if (moved.count === 0) throw wrongState();
+      await this.orders.deliveryStep(tx, delivery.orderId, to, courier.id);
+    });
+    return taskDto(await this.load(id));
+  }
+
+  pickedUp(courier: User, id: string) {
+    return this.step(courier, id, 'accepted', 'picked_up');
+  }
+
+  onTheWay(courier: User, id: string) {
+    return this.step(courier, id, 'picked_up', 'out_for_delivery');
+  }
+
+  /** Delivery needs both proofs: the code the buyer gives at the door, and a photo. */
+  async deliver(courier: User, id: string, input: { code: string; proofUploadId: string }): Promise<DeliveryTask> {
+    const delivery = await this.mine(courier, id);
+    if (delivery.status !== 'out_for_delivery') throw wrongState();
+    if (input.code.trim() !== delivery.confirmCode) throw new ApiError(400, 'delivery_code_invalid', 'The confirmation code is wrong');
+    const proof = await this.prisma.upload.findFirst({ where: { id: input.proofUploadId, ownerId: courier.id, purpose: 'delivery_proof' } });
+    if (!proof) throw new ApiError(400, 'upload_invalid', 'A delivery photo is required');
+
+    await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.delivery.updateMany({ where: { id, courierId: courier.id, status: 'out_for_delivery' }, data: { status: 'delivered', deliveredAt: new Date(), proofUploadId: proof.id } });
+      if (moved.count === 0) throw wrongState();
+      // Whatever the buyer did not pay online was just collected in cash.
+      const cash = await this.orders.deliveryStep(tx, delivery.orderId, 'delivered', courier.id);
+      await tx.delivery.update({ where: { id }, data: { cashCollected: cash } });
+    });
+    return taskDto(await this.load(id));
+  }
+
+  // ---------- the buyer ----------
+
+  /** What the buyer may know: the courier, the code to give them, and their position while on the way. */
+  async forBuyer(user: User, orderId: string): Promise<OrderDelivery | null> {
+    const delivery = await this.prisma.delivery.findFirst({
+      where: { orderId, order: { buyerId: user.id } },
+      include: { courier: { include: { courierProfile: true } } },
+    });
+    if (!delivery) return null;
+    const profile = delivery.courier?.courierProfile;
+    const assigned = ['accepted', 'picked_up', 'out_for_delivery', 'delivered'].includes(delivery.status) && delivery.courier && profile;
+    return {
+      status: delivery.status,
+      confirmCode: delivery.confirmCode,
+      courier: assigned ? { name: delivery.courier!.name, phone: delivery.courier!.phone, vehicleType: profile.vehicleType, vehiclePlate: profile.vehiclePlate } : null,
+      location:
+        delivery.status === 'out_for_delivery' && profile && profile.lastLat !== null && profile.lastLng !== null && profile.lastLocationAt
+          ? { lat: profile.lastLat, lng: profile.lastLng, at: profile.lastLocationAt.toISOString() }
+          : null,
+    };
+  }
+
+  // ---------- the admin team ----------
+
+  private async adminCourier(user: User & { courierProfile: CourierProfile | null }): Promise<AdminCourier> {
+    const profile = user.courierProfile!;
+    const uploads = await this.prisma.upload.findMany({ where: { id: { in: [profile.idDocumentId, profile.licenseDocumentId] } } });
+    const ref = (id: string): UploadRef => {
+      const u = uploads.find((x) => x.id === id);
+      return { id, mimeType: u?.mimeType ?? '', sizeBytes: u?.sizeBytes ?? 0 };
+    };
+    return {
+      ...courierDto(user, profile),
+      idDocument: ref(profile.idDocumentId),
+      licenseDocument: ref(profile.licenseDocumentId),
+      activeTasks: await this.prisma.delivery.count({ where: { courierId: user.id, status: { in: ['accepted', 'picked_up', 'out_for_delivery'] } } }),
+      cashInHand: (await this.cashInHand(user.id)).toFixed(3),
+    };
+  }
+
+  async listCouriers(): Promise<AdminCourier[]> {
+    const users = await this.prisma.user.findMany({ where: { role: 'courier', courierProfile: { isNot: null } }, include: { courierProfile: true }, orderBy: { createdAt: 'desc' } });
+    return Promise.all(users.map((u) => this.adminCourier(u)));
+  }
+
+  /** Courier accounts are opened by the admin team only, after checking the ID and the vehicle licence. */
+  async createCourier(admin: User, input: CourierInput): Promise<AdminCourier> {
+    const phone = normalizePhone(input.phone, this.env.defaultPhoneRegion);
+    if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
+    if (input.idDocumentId === input.licenseDocumentId) throw new ApiError(400, 'upload_invalid', 'The two documents must be different files');
+    const documents = await this.prisma.upload.count({ where: { id: { in: [input.idDocumentId, input.licenseDocumentId] }, ownerId: admin.id, purpose: 'seller_document' } });
+    if (documents !== 2) throw new ApiError(400, 'upload_invalid', 'Both the ID and the vehicle licence are required');
+
+    const existing = await this.prisma.user.findUnique({ where: { phone }, include: { courierProfile: true } });
+    // A phone that already buys or sells on the platform cannot double as a courier account.
+    if (existing) throw new ApiError(409, 'courier_invalid', 'This phone number already has an account');
+
+    const user = await this.prisma.user.create({
+      data: {
+        phone,
+        name: input.name,
+        role: 'courier',
+        courierProfile: {
+          create: {
+            companyName: input.companyName?.trim() || null,
+            vehicleType: input.vehicleType,
+            vehiclePlate: input.vehiclePlate,
+            idDocumentId: input.idDocumentId,
+            licenseDocumentId: input.licenseDocumentId,
+          },
+        },
+      },
+      include: { courierProfile: true },
+    });
+    return this.adminCourier(user);
+  }
+
+  /** Records that the courier handed over the cash collected so far. */
+  async settle(courierId: string): Promise<AdminCourier> {
+    const user = await this.prisma.user.findFirst({ where: { id: courierId, role: 'courier' }, include: { courierProfile: true } });
+    if (!user?.courierProfile) throw new ApiError(404, 'not_found', 'Courier not found');
+    await this.prisma.delivery.updateMany({ where: { courierId, status: 'delivered', settledAt: null }, data: { settledAt: new Date() } });
+    return this.adminCourier(user);
+  }
+
+  async listDeliveries(status?: DeliveryStatus | 'open'): Promise<DeliveryTask[]> {
+    const rows = await this.prisma.delivery.findMany({
+      where: !status ? {} : status === 'open' ? { status: { in: OPEN } } : { status },
+      include: taskInclude,
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return rows.map(taskDto);
+  }
+
+  /** Manual assignment: the admin team offers the task to a courier of their choice. */
+  async assign(deliveryId: string, courierId: string): Promise<DeliveryTask> {
+    const delivery = await this.prisma.delivery.findUnique({ where: { id: deliveryId } });
+    if (!delivery) throw notFound();
+    await this.dispatch.offer(delivery, courierId);
+    return taskDto(await this.load(deliveryId));
+  }
+}

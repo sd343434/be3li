@@ -25,6 +25,7 @@ import { EXTENSIONS, sniffMime, UPLOAD_MAX_BYTES } from './sniff';
  * Two kinds of upload:
  * - `seller_document` (default): private, only the owner and admins read it back.
  * - `listing_image`: a listing photo, images only, served publicly at /media/:id.
+ * - `delivery_proof`: the courier's photo at the door, images only, private like documents.
  */
 @Controller()
 export class UploadsController {
@@ -41,18 +42,18 @@ export class UploadsController {
     @UploadedFile() file?: Express.Multer.File,
     @Query('purpose') purposeParam?: string,
   ): Promise<UploadRef> {
-    const purpose = purposeParam === 'listing_image' ? 'listing_image' : 'seller_document';
+    const purpose = purposeParam === 'listing_image' || purposeParam === 'delivery_proof' ? purposeParam : 'seller_document';
     if (!file?.buffer?.length) throw new ApiError(400, 'upload_invalid', 'No file received');
     if (file.size > UPLOAD_MAX_BYTES) throw new ApiError(413, 'upload_too_large', 'File is too large');
 
     const mimeType = sniffMime(file.buffer);
     if (!mimeType) throw new ApiError(400, 'upload_invalid', 'Only JPEG, PNG, WebP or PDF files are accepted');
-    if (purpose === 'listing_image' && mimeType === 'application/pdf') {
-      throw new ApiError(400, 'upload_invalid', 'Listing photos must be images');
+    if (purpose !== 'seller_document' && mimeType === 'application/pdf') {
+      throw new ApiError(400, 'upload_invalid', 'Photos must be images');
     }
 
     const id = randomUUID();
-    const folder = purpose === 'listing_image' ? 'listings' : 'documents';
+    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : 'documents';
     const storageKey = `${folder}/${user.id}/${id}.${EXTENSIONS[mimeType]}`;
     await this.storage.put(storageKey, file.buffer);
     const row = await this.prisma.upload.create({
@@ -69,7 +70,8 @@ export class UploadsController {
   ) {
     const row = await this.prisma.upload.findUnique({ where: { id } });
     // Someone else's document looks exactly like a missing one.
-    if (!row || row.purpose !== 'seller_document' || (row.ownerId !== user.id && user.role !== 'admin')) {
+    // Documents and delivery proofs are private; listing photos have their own public route.
+    if (!row || row.purpose === 'listing_image' || (row.ownerId !== user.id && user.role !== 'admin')) {
       throw new ApiError(404, 'not_found', 'File not found');
     }
     const data = await this.storage.get(row.storageKey);

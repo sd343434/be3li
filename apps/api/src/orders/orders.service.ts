@@ -1,7 +1,9 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Prisma, type Order as DbOrder, type OrderEvent, type OrderItem, type OrderStatus, type User } from '@prisma/client';
-import type { AddressInput, CartLine, CheckoutQuote, Order, OrderItemInput, OrderLine } from '@be3li/shared';
+import type { AddressInput, CartLine, CheckoutQuote, DeliverySpeed, Order, OrderItemInput, OrderLine } from '@be3li/shared';
+import { randomInt } from 'node:crypto';
 import { ApiError } from '../common/api-error';
+import { DispatchService } from '../deliveries/dispatch.service';
 import { normalizePhone } from '../common/phone';
 import { ENV, type Env } from '../config/env';
 import { toCard, cardInclude, PUBLIC_LISTING } from '../listings/listings.service';
@@ -9,7 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/payment.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { deliveryFee, distanceKm, money, orderAmounts, type Amounts } from './money';
+import { deliveryFee, distanceKm, money, orderAmounts, percentOf, type Amounts } from './money';
 
 type Tx = Prisma.TransactionClient;
 type FullOrder = DbOrder & {
@@ -77,6 +79,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
     @Inject(ENV) private readonly env: Env,
+    private readonly dispatch: DispatchService,
   ) {}
 
   /** Unpaid orders are cancelled in the background once their deposit window closes. */
@@ -163,7 +166,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Prices a basket and splits it into orders: items from the same seller that
    * are delivered by be3li travel together and pay one delivery fee.
    */
-  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number }): Promise<PricedOrder[]> {
+  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number }, speed: DeliverySpeed): Promise<PricedOrder[]> {
     if (new Set(items.map((i) => i.listingId)).size !== items.length) throw invalid('The same listing appears twice');
     const settings = await this.settings.all();
 
@@ -203,6 +206,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           settings.deliveryFeeMode === 'fixed'
             ? money(new Prisma.Decimal(settings.deliveryFixedFee))
             : deliveryFee(km, settings.deliveryBaseFee, settings.deliveryFeePerKm);
+        // Same-day delivery costs a little more than next-day.
+        if (speed === 'same_day') fee = money(fee.add(settings.sameDayExtraFee));
       }
       // A seller's own commission rate, when the admin team set one, replaces the general rate.
       const commissionPercent = seller.commissionPercent?.toNumber() ?? settings.commissionPercent;
@@ -232,8 +237,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return address;
   }
 
-  async quote(user: User, items: OrderItemInput[], addressId: string): Promise<CheckoutQuote> {
-    const orders = await this.price(user, items, await this.address(user, addressId));
+  async quote(user: User, items: OrderItemInput[], addressId: string, speed: DeliverySpeed = 'next_day'): Promise<CheckoutQuote> {
+    const orders = await this.price(user, items, await this.address(user, addressId), speed);
     const sum = (pick: (a: Amounts) => Prisma.Decimal) => orders.reduce((total, o) => total.add(pick(o.amounts)), new Prisma.Decimal(0)).toFixed(3);
     return {
       orders: orders.map((o) => ({
@@ -258,9 +263,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * One order per seller. Each waits up to 30 minutes for its deposit; until
    * then nothing is reserved and the seller sees nothing.
    */
-  async place(user: User, items: OrderItemInput[], addressId: string): Promise<Order[]> {
+  async place(user: User, items: OrderItemInput[], addressId: string, speed: DeliverySpeed = 'next_day'): Promise<Order[]> {
     const address = await this.address(user, addressId);
-    const priced = await this.price(user, items, address);
+    const priced = await this.price(user, items, address, speed);
     const snapshot: AddressInput = { label: address.label, city: address.city, details: address.details, phone: address.phone, lat: address.lat, lng: address.lng };
     const depositDueAt = new Date(Date.now() + DEPOSIT_WINDOW_MS);
 
@@ -276,6 +281,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             depositPercent: o.depositPercent,
             commissionPercent: o.commissionPercent,
             ...o.amounts,
+            deliverySpeed: speed,
             depositDueAt,
             address: snapshot as unknown as Prisma.InputJsonValue,
             pickup: (o.pickup ?? {}) as Prisma.InputJsonValue,
@@ -451,6 +457,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     }
     // Stock was only taken once the deposit was paid.
     if (order.status !== 'pending_deposit') await this.restock(tx, order.id);
+    // An order that is called off no longer needs a courier.
+    await tx.delivery.updateMany({ where: { orderId: order.id, status: { not: 'delivered' } }, data: { status: 'cancelled' } });
   }
 
   private async findFor(user: User, id: string): Promise<DbOrder> {
@@ -480,8 +488,38 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   async sellerConfirm(user: User, id: string): Promise<Order> {
     const order = await this.findFor(user, id);
     if (order.sellerId !== user.id) throw new ApiError(403, 'forbidden', 'Only the seller can confirm');
-    await this.prisma.$transaction((tx) => this.move(tx, order, ['deposit_paid'], 'seller_confirmed', user.id));
+    const { courierSharePercent } = await this.settings.all();
+    const deliveryId = await this.prisma.$transaction(async (tx) => {
+      await this.move(tx, order, ['deposit_paid'], 'seller_confirmed', user.id);
+      if (!order.delivery) return null;
+      // The goods are ready: open a delivery task for a courier.
+      const delivery = await tx.delivery.create({
+        data: {
+          orderId: order.id,
+          fee: order.deliveryFee,
+          courierEarning: percentOf(order.deliveryFee, courierSharePercent),
+          confirmCode: String(randomInt(0, 10000)).padStart(4, '0'),
+        },
+      });
+      return delivery.id;
+    });
+    if (deliveryId) await this.dispatch.dispatch(deliveryId).catch((e) => this.logger.error(`Dispatch failed for order ${order.number}: ${e}`));
     return this.toDto(await this.load(id), user);
+  }
+
+  /**
+   * A delivery step taken by the courier (or by the admin team on their behalf):
+   * moves the order and returns the cash collected at the door, if any.
+   */
+  async deliveryStep(tx: Tx, orderId: string, to: 'picked_up' | 'out_for_delivery' | 'delivered', actorId: string): Promise<Prisma.Decimal> {
+    const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    if (to === 'picked_up') await this.move(tx, order, ['seller_confirmed'], 'picked_up', actorId);
+    else if (to === 'out_for_delivery') await this.move(tx, order, ['picked_up'], 'out_for_delivery', actorId);
+    else {
+      await this.deliver(tx, order, actorId);
+      if (!order.remainingPaidVia) return order.remainingAmount;
+    }
+    return new Prisma.Decimal(0);
   }
 
   /** For orders without be3li delivery: the seller hands the goods to the buyer directly. */
@@ -519,9 +557,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!order) throw notFound();
     if (!order.delivery) throw wrongState('This order is not delivered by be3li');
     await this.prisma.$transaction(async (tx) => {
-      if (to === 'picked_up') await this.move(tx, order, ['seller_confirmed'], 'picked_up', admin.id);
-      else if (to === 'out_for_delivery') await this.move(tx, order, ['picked_up'], 'out_for_delivery', admin.id);
-      else await this.deliver(tx, order, admin.id);
+      const cash = await this.deliveryStep(tx, id, to, admin.id);
+      // Keep the courier's task in step with what the admin team recorded.
+      await tx.delivery.updateMany({
+        where: { orderId: id, status: { notIn: ['delivered', 'cancelled'] } },
+        data: to === 'delivered' ? { status: 'delivered', deliveredAt: new Date(), cashCollected: cash } : { status: to },
+      });
     });
     return this.toDto(await this.load(id), admin);
   }
@@ -605,6 +646,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       cancelReason: o.cancelReason,
       cancelledBy: o.cancelledBy,
       issueReason: o.issueReason,
+      deliverySpeed: o.deliverySpeed === 'same_day' ? 'same_day' : 'next_day',
       depositDueAt: o.depositDueAt.toISOString(),
       events: o.events.map((e) => ({ status: e.status, note: e.note, createdAt: e.createdAt.toISOString() })),
       createdAt: o.createdAt.toISOString(),

@@ -3,6 +3,7 @@
 // المرحلة 2: طلبات البائعين، الملفات المرفوعة، التصنيفات، الإشعارات.
 // المرحلة 3: الإعلانات بالصور، صورها، والمفضلة.
 // المرحلة 4: العناوين، السلة، الطلبات، والمدفوعات.
+// المرحلة 5: المندوبون ومهام التوصيل.
 // باقي الجداول (القسم 9 من وثيقة المنتج) تُضاف مع مرحلتها.
 
 generator client {
@@ -60,6 +61,8 @@ model User {
   cartItems            CartItem[]
   ordersBought         Order[]             @relation("buyer")
   ordersSold           Order[]             @relation("seller")
+  courierProfile       CourierProfile?
+  deliveries           Delivery[]
 
   @@map("users")
 }
@@ -361,6 +364,8 @@ model Order {
   cancelReason      String?     @map("cancel_reason")
   cancelledBy       String?     @map("cancelled_by")
   issueReason       String?     @map("issue_reason")
+  // same_day = توصيل فوري خلال اليوم، next_day = توصيل ثاني يوم.
+  deliverySpeed     String      @default("next_day") @map("delivery_speed")
   // العربون لازم يندفع قبل هذا الوقت، وإلا بينلغى الطلب لحاله.
   depositDueAt      DateTime    @map("deposit_due_at")
   createdAt         DateTime    @default(now()) @map("created_at")
@@ -371,6 +376,7 @@ model Order {
   items    OrderItem[]
   payments Payment[]
   events   OrderEvent[]
+  shipment Delivery?
 
   @@index([buyerId, createdAt])
   @@index([sellerId, createdAt])
@@ -424,4 +430,63 @@ model OrderEvent {
 
   @@index([orderId, createdAt])
   @@map("order_events")
+}
+
+// المندوب: مستقل أو تابع لشركة توصيل. الحساب بتنشئه وبتفعّله الإدارة بعد التحقق (هوية + رخصة مركبة).
+model CourierProfile {
+  userId            String    @id @map("user_id") @db.Uuid
+  companyName       String?   @map("company_name")
+  vehicleType       String    @map("vehicle_type")
+  vehiclePlate      String    @map("vehicle_plate")
+  idDocumentId      String    @map("id_document_id") @db.Uuid
+  licenseDocumentId String    @map("license_document_id") @db.Uuid
+  // «متاح / غير متاح»: الموقع بيتحدّث أثناء الدوام فقط.
+  isAvailable       Boolean   @default(false) @map("is_available")
+  lastLat           Float?    @map("last_lat")
+  lastLng           Float?    @map("last_lng")
+  lastLocationAt    DateTime? @map("last_location_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("courier_profiles")
+}
+
+enum DeliveryStatus {
+  unassigned // بانتظار مندوب
+  offered // انعرضت على مندوب وبانتظار قبوله
+  accepted
+  picked_up
+  out_for_delivery
+  delivered
+  cancelled
+}
+
+// مهمة توصيل لطلب واحد.
+model Delivery {
+  id             String         @id @default(uuid()) @db.Uuid
+  orderId        String         @unique @map("order_id") @db.Uuid
+  courierId      String?        @map("courier_id") @db.Uuid
+  status         DeliveryStatus @default(unassigned)
+  // المندوبون اللي رفضوا المهمة، عشان ما تنعرض عليهم مرة ثانية.
+  rejectedBy     String[]       @default([]) @map("rejected_by") @db.Uuid
+  fee            Decimal        @db.Decimal(14, 3)
+  // حصة المندوب من رسوم التوصيل.
+  courierEarning Decimal        @map("courier_earning") @db.Decimal(14, 3)
+  // رمز بيعطيه المشتري للمندوب عند الباب.
+  confirmCode    String         @map("confirm_code")
+  proofUploadId  String?        @map("proof_upload_id") @db.Uuid
+  // الكاش اللي حصّله المندوب عند التسليم، ومتى سلّمه للمنصة.
+  cashCollected  Decimal        @default(0) @map("cash_collected") @db.Decimal(14, 3)
+  settledAt      DateTime?      @map("settled_at")
+  deliveredAt    DateTime?      @map("delivered_at")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  order   Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier User? @relation(fields: [courierId], references: [id], onDelete: SetNull)
+
+  @@index([courierId, status])
+  @@index([status])
+  @@map("deliveries")
 }

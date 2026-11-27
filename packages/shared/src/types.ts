@@ -69,6 +69,10 @@ export const API_ERROR_CODES = [
   'own_listing',
   'payment_failed',
   'address_invalid',
+  'delivery_state_invalid',
+  'delivery_code_invalid',
+  'courier_unavailable',
+  'courier_invalid',
   'internal_error',
 ] as const;
 
@@ -183,6 +187,7 @@ export const NOTIFICATION_TYPES = [
   'listing_hidden',
   'listing_restored',
   'order_update',
+  'delivery_offered',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -311,6 +316,7 @@ export interface PublicSettings {
   depositPercent: number;
   /** How delivery is priced: by distance, or one fixed fee. */
   deliveryFeeMode: 'distance' | 'fixed';
+  sameDayExtraFee: number;
 }
 
 /** Everything the admin team can tune without a code change. */
@@ -322,6 +328,12 @@ export interface AdminSettings extends PublicSettings {
   deliveryFeePerKm: number;
   /** Fixed mode: this fee for every delivery. */
   deliveryFixedFee: number;
+  /** Added to the delivery fee when the buyer asks for same-day delivery. */
+  sameDayExtraFee: number;
+  /** Share of the delivery fee that goes to the courier. */
+  courierSharePercent: number;
+  /** Offer new delivery tasks to the nearest available courier automatically. */
+  autoAssign: boolean;
 }
 
 export interface AddressInput {
@@ -356,6 +368,9 @@ export const ORDER_STATUSES = [
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export type FundsStatus = 'none' | 'held' | 'released' | 'refunded';
+
+/** same_day: توصيل فوري خلال اليوم. next_day: توصيل ثاني يوم. */
+export type DeliverySpeed = 'same_day' | 'next_day';
 
 export interface OrderItemInput {
   listingId: string;
@@ -411,6 +426,7 @@ export interface Order extends OrderAmounts {
   /** buyer | seller | admin | system (deposit not paid in time). */
   cancelledBy: string | null;
   issueReason: string | null;
+  deliverySpeed: DeliverySpeed;
   /** While awaiting the deposit: when the order will be cancelled if unpaid. */
   depositDueAt: string;
   events: { status: OrderStatus; note: string | null; createdAt: string }[];
@@ -418,4 +434,89 @@ export interface Order extends OrderAmounts {
   /** Only for the seller and admins. */
   commissionAmount?: string;
   sellerPayout?: string;
+}
+
+export type DeliveryStatus = 'unassigned' | 'offered' | 'accepted' | 'picked_up' | 'out_for_delivery' | 'delivered' | 'cancelled';
+
+export interface CourierInput {
+  phone: string;
+  name: string;
+  /** Empty for an independent courier. */
+  companyName?: string;
+  vehicleType: string;
+  vehiclePlate: string;
+  /** Upload ids of the verification documents: ID and vehicle licence. */
+  idDocumentId: string;
+  licenseDocumentId: string;
+}
+
+export interface Courier {
+  id: string;
+  phone: string;
+  name: string | null;
+  isActive: boolean;
+  companyName: string | null;
+  vehicleType: string;
+  vehiclePlate: string;
+  isAvailable: boolean;
+  location: { lat: number; lng: number; at: string } | null;
+}
+
+export interface AdminCourier extends Courier {
+  idDocument: UploadRef;
+  licenseDocument: UploadRef;
+  activeTasks: number;
+  /** Cash collected from buyers and not yet handed to the platform. */
+  cashInHand: string;
+}
+
+export interface Place {
+  lat: number;
+  lng: number;
+  address: string;
+  name: string;
+  phone: string;
+}
+
+/** A delivery task as the courier and the admin team see it. */
+export interface DeliveryTask {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  status: DeliveryStatus;
+  speed: DeliverySpeed;
+  pickup: Place;
+  dropoff: Place;
+  distanceKm: number | null;
+  itemsCount: number;
+  itemsSummary: string;
+  /** Cash to collect at the door (0 when the buyer paid online). */
+  cashToCollect: string;
+  courierEarning: string;
+  courier: { id: string; name: string | null; phone: string } | null;
+  createdAt: string;
+  deliveredAt: string | null;
+}
+
+export interface CourierSummary {
+  deliveredToday: number;
+  earningsToday: string;
+  cashInHand: string;
+}
+
+export interface CourierHome {
+  courier: Courier;
+  summary: CourierSummary;
+  /** Offers waiting for an answer, then tasks in progress, then today's finished ones. */
+  tasks: DeliveryTask[];
+}
+
+/** What the buyer sees about the delivery of their order. */
+export interface OrderDelivery {
+  status: DeliveryStatus;
+  /** The buyer gives this code to the courier at the door. */
+  confirmCode: string;
+  courier: { name: string | null; phone: string; vehicleType: string; vehiclePlate: string } | null;
+  /** Shared only while the order is on its way. */
+  location: { lat: number; lng: number; at: string } | null;
 }

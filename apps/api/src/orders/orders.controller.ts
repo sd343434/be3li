@@ -58,6 +58,9 @@ class CheckoutDto {
 
   @IsUUID()
   addressId!: string;
+
+  @IsOptional() @IsIn(['same_day', 'next_day'])
+  deliverySpeed?: 'same_day' | 'next_day';
 }
 
 class QuantityDto {
@@ -132,12 +135,12 @@ export class OrdersController {
   @Post('checkout/quote')
   @HttpCode(200)
   quote(@CurrentUser() user: User, @Body() dto: CheckoutDto) {
-    return this.orders.quote(user, dto.items, dto.addressId);
+    return this.orders.quote(user, dto.items, dto.addressId, dto.deliverySpeed);
   }
 
   @Post('orders')
   place(@CurrentUser() user: User, @Body() dto: CheckoutDto) {
-    return this.orders.place(user, dto.items, dto.addressId);
+    return this.orders.place(user, dto.items, dto.addressId, dto.deliverySpeed);
   }
 
   @Get('orders')

@@ -22,6 +22,9 @@ export const DEFAULT_SETTINGS: AdminSettings = {
   deliveryBaseFee: 1.5,
   deliveryFeePerKm: 0.25,
   deliveryFixedFee: 2,
+  sameDayExtraFee: 1,
+  courierSharePercent: 80,
+  autoAssign: false,
 };
 
 const KEYS: Record<keyof AdminSettings, string> = {
@@ -32,9 +35,12 @@ const KEYS: Record<keyof AdminSettings, string> = {
   deliveryFeePerKm: 'delivery_fee_per_km',
   deliveryFeeMode: 'delivery_fee_mode',
   deliveryFixedFee: 'delivery_fixed_fee',
+  sameDayExtraFee: 'same_day_extra_fee',
+  courierSharePercent: 'courier_share_percent',
+  autoAssign: 'auto_assign',
 };
 
-type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode'>;
+type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign'>;
 
 const invalid = (message: string) => new ApiError(400, 'settings_invalid', message);
 
@@ -59,16 +65,19 @@ export class SettingsService {
       deliveryFeePerKm: number('deliveryFeePerKm'),
       deliveryFeeMode: stored.get(KEYS.deliveryFeeMode) === 'fixed' ? 'fixed' : 'distance',
       deliveryFixedFee: number('deliveryFixedFee'),
+      sameDayExtraFee: number('sameDayExtraFee'),
+      courierSharePercent: number('courierSharePercent'),
+      autoAssign: stored.get(KEYS.autoAssign) === true,
     };
   }
 
   async publicSettings(): Promise<PublicSettings> {
-    const { currency, depositPercent, deliveryFeeMode } = await this.all();
-    return { currency, depositPercent, deliveryFeeMode };
+    const { currency, depositPercent, deliveryFeeMode, sameDayExtraFee } = await this.all();
+    return { currency, depositPercent, deliveryFeeMode, sameDayExtraFee };
   }
 
   async update(input: Partial<AdminSettings>): Promise<AdminSettings> {
-    const changes: [string, string | number][] = [];
+    const changes: [string, string | number | boolean][] = [];
 
     if (input.currency !== undefined) {
       const code = String(input.currency).trim().toUpperCase();
@@ -96,6 +105,12 @@ export class SettingsService {
     range('deliveryBaseFee', 0, 1000);
     range('deliveryFeePerKm', 0, 100);
     range('deliveryFixedFee', 0, 1000);
+    range('sameDayExtraFee', 0, 1000);
+    range('courierSharePercent', 0, 100);
+    if (input.autoAssign !== undefined) {
+      if (typeof input.autoAssign !== 'boolean') throw invalid('autoAssign must be true or false');
+      changes.push([KEYS.autoAssign, input.autoAssign]);
+    }
 
     if (input.deliveryFeeMode !== undefined) {
       if (input.deliveryFeeMode !== 'distance' && input.deliveryFeeMode !== 'fixed') throw invalid('Unknown delivery fee mode');

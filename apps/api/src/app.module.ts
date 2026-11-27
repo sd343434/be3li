@@ -5,6 +5,9 @@ import { AuthModule } from './auth/auth.module';
 import { AdminCategoriesController, CategoriesController } from './categories/categories.controller';
 import { CategoriesService } from './categories/categories.service';
 import { AppConfigModule } from './config/config.module';
+import { CourierController, DeliveriesController } from './deliveries/deliveries.controller';
+import { DeliveriesService } from './deliveries/deliveries.service';
+import { DispatchService } from './deliveries/dispatch.service';
 import { HealthController } from './health.controller';
 import { ListingsController } from './listings/listings.controller';
 import { ListingsService } from './listings/listings.service';
@@ -37,6 +40,8 @@ import { UsersController } from './users/users.controller';
     ListingsController,
     SettingsController,
     OrdersController,
+    CourierController,
+    DeliveriesController,
   ],
   providers: [
     SellersService,
@@ -44,6 +49,8 @@ import { UsersController } from './users/users.controller';
     ListingsService,
     SettingsService,
     OrdersService,
+    DispatchService,
+    DeliveriesService,
     { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
   ],
 })

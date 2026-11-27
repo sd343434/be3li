@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { IsIn, IsNumber, IsOptional, IsString, Length } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, Length } from 'class-validator';
 import { Public, Roles } from '../auth/decorators';
 import { SettingsService } from './settings.service';
 
@@ -24,6 +24,15 @@ class UpdateSettingsDto {
 
   @IsOptional() @IsNumber()
   deliveryFixedFee?: number;
+
+  @IsOptional() @IsNumber()
+  sameDayExtraFee?: number;
+
+  @IsOptional() @IsNumber()
+  courierSharePercent?: number;
+
+  @IsOptional() @IsBoolean()
+  autoAssign?: boolean;
 }
 
 @Controller()
