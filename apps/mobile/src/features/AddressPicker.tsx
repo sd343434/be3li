@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
 import { ApiClientError, errorKey, type Address, type MessageKey } from '@be3li/shared';
+import { GovernoratePicker } from './GovernoratePicker';
 
 /** Pick one of the saved delivery addresses, or add a new one (with its map position). */
 export function AddressPicker({ value, onChange }: { value: string | null; onChange(id: string | null): void }) {
@@ -11,6 +12,7 @@ export function AddressPicker({ value, onChange }: { value: string | null; onCha
   const [addresses, setAddresses] = useState<Address[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState('');
+  const [governorate, setGovernorate] = useState<string | null>(null);
   const [city, setCity] = useState('');
   const [details, setDetails] = useState('');
   const [phone, setPhone] = useState(user?.phone ?? '');
@@ -52,7 +54,7 @@ export function AddressPicker({ value, onChange }: { value: string | null; onCha
     setBusy(true);
     setError(null);
     try {
-      const created = await api.addresses.create({ label, city, details, phone, lat: coords.lat, lng: coords.lng });
+      const created = await api.addresses.create({ label, governorate: governorate ?? '', city, details, phone, lat: coords.lat, lng: coords.lng });
       setAddresses((list) => [created, ...(list ?? [])]);
       onChange(created.id);
       setAdding(false);
@@ -63,7 +65,7 @@ export function AddressPicker({ value, onChange }: { value: string | null; onCha
     }
   }
 
-  const ready = label.trim().length >= 2 && city.trim().length >= 2 && details.trim().length >= 5 && phone.trim().length >= 6 && coords !== null;
+  const ready = governorate !== null && label.trim().length >= 2 && city.trim().length >= 2 && details.trim().length >= 5 && phone.trim().length >= 6 && coords !== null;
 
   return (
     <View style={{ gap: space.md }}>
@@ -92,6 +94,7 @@ export function AddressPicker({ value, onChange }: { value: string | null; onCha
         <View testID="address-form" style={{ gap: space.md, padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
           {addresses?.length === 0 ? <AppText variant="muted">{t('checkout.noAddress')}</AppText> : null}
           <Field testID="address-label" label={t('checkout.addressLabel')} value={label} onChangeText={setLabel} maxLength={40} />
+          <GovernoratePicker testID="address-governorate" value={governorate} onChange={setGovernorate} />
           <Field testID="address-city" label={t('listing.city')} value={city} onChangeText={setCity} maxLength={60} />
           <Field testID="address-details" label={t('checkout.addressDetails')} hint={t('seller.pickupAddressHint')} value={details} onChangeText={setDetails} maxLength={200} />
           <Field testID="address-phone" label={t('checkout.addressPhone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" ltr />

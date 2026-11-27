@@ -5,8 +5,8 @@ import { ApiClientError, errorKey, formatPrice, type AdminSettings, type Message
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
-type Draft = Record<Exclude<keyof AdminSettings, 'autoAssign'>, string> & { autoAssign: boolean };
-type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign'>;
+type Draft = Record<Exclude<keyof AdminSettings, 'autoAssign' | 'sameDayEnabled'>, string> & { autoAssign: boolean; sameDayEnabled: boolean };
+type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled'>;
 interface NumberField {
   key: NumberKey;
   label: MessageKey;
@@ -24,10 +24,11 @@ const DELIVERY: NumberField[] = [
   { key: 'deliveryFeePerKm', label: 'admin.deliveryFeePerKm', step: '0.05', mode: 'distance' },
   { key: 'deliveryFixedFee', label: 'admin.deliveryFixedFee', step: '0.05', mode: 'fixed' },
 ];
-const COURIERS: NumberField[] = [
+const SAME_DAY: NumberField[] = [
   { key: 'sameDayExtraFee', label: 'admin.sameDayExtraFee', step: '0.05' },
-  { key: 'courierSharePercent', label: 'admin.courierSharePercent', step: '1' },
+  { key: 'sameDayPlatformFee', label: 'admin.sameDayPlatformFee', step: '0.05', hint: 'admin.sameDayPlatformFeeHint' },
 ];
+const COURIERS: NumberField[] = [{ key: 'courierSharePercent', label: 'admin.courierSharePercent', step: '1', hint: 'admin.courierShareHint' }];
 
 /** العملة، العربون، العمولة، ورسوم التوصيل — بدون تحديث للكود. */
 export default function SettingsPage() {
@@ -49,6 +50,8 @@ export default function SettingsPage() {
     sameDayExtraFee: String(s.sameDayExtraFee),
     courierSharePercent: String(s.courierSharePercent),
     autoAssign: s.autoAssign,
+    sameDayEnabled: s.sameDayEnabled,
+    sameDayPlatformFee: String(s.sameDayPlatformFee),
   });
 
   useEffect(() => {
@@ -73,6 +76,8 @@ export default function SettingsPage() {
         sameDayExtraFee: Number(draft.sameDayExtraFee),
         courierSharePercent: Number(draft.courierSharePercent),
         autoAssign: draft.autoAssign,
+        sameDayEnabled: draft.sameDayEnabled,
+        sameDayPlatformFee: Number(draft.sameDayPlatformFee),
       });
       setDraft(toDraft(next));
       setSaved(true);
@@ -117,6 +122,12 @@ export default function SettingsPage() {
             </select>
           </div>
           {DELIVERY.filter((field) => field.mode === (fixed ? 'fixed' : 'distance')).map(numberField)}
+          <label className="check">
+            <input id="sameDayEnabled" type="checkbox" checked={draft.sameDayEnabled} onChange={(e) => setDraft({ ...draft, sameDayEnabled: e.target.checked })} />
+            {t('admin.sameDayEnabled')}
+          </label>
+          <span className="hint">{t('admin.sameDayEnabledHint')}</span>
+          {draft.sameDayEnabled ? SAME_DAY.map(numberField) : null}
           {COURIERS.map(numberField)}
           <label className="check">
             <input id="autoAssign" type="checkbox" checked={draft.autoAssign} onChange={(e) => setDraft({ ...draft, autoAssign: e.target.checked })} />

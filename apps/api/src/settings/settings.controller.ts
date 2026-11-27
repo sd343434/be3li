@@ -33,6 +33,12 @@ class UpdateSettingsDto {
 
   @IsOptional() @IsBoolean()
   autoAssign?: boolean;
+
+  @IsOptional() @IsBoolean()
+  sameDayEnabled?: boolean;
+
+  @IsOptional() @IsNumber()
+  sameDayPlatformFee?: number;
 }
 
 @Controller()

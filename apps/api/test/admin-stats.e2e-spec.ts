@@ -18,7 +18,7 @@ describe('Admin dashboard stats', () => {
     const idDocumentId = (await t.http().post('/uploads').set(auth).attach('file', PNG, 'id.png').expect(201)).body.id;
     return (
       await t.http().post('/seller/application').set(auth).send({
-        businessName, contactPhone: '+962790000099', city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'أثاث',
+        businessName, contactPhone: '+962790000099', governorate: 'amman', city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'أثاث',
         idDocumentId, pickupLat: 31.95, pickupLng: 35.91, pickupAddress: 'مقابل البوابة الرئيسية',
       }).expect(201)
     ).body;

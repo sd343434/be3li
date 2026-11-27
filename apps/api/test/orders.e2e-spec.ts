@@ -6,7 +6,7 @@ type Actor = Awaited<ReturnType<TestApp['user']>>;
 
 // Seller pickup in Amman; the buyer's address is about 10 km away.
 const PICKUP = { lat: 31.9539, lng: 35.9106 };
-const HOME = { label: 'البيت', city: 'عمّان', details: 'شارع المدينة المنورة، بناية 5', phone: '0790000099', lat: 32.0439, lng: 35.9106 };
+const HOME = { label: 'البيت', governorate: 'amman', city: 'عمّان', details: 'شارع المدينة المنورة، بناية 5', phone: '0790000099', lat: 32.0439, lng: 35.9106 };
 
 describe('Cart, orders, deposit and payments', () => {
   let t: TestApp;
@@ -29,7 +29,7 @@ describe('Cart, orders, deposit and payments', () => {
     await t.prisma.user.update({ where: { id: actor.id }, data: { role: 'seller', sellerStatus: 'approved', businessName } });
     const doc = await t.prisma.upload.create({ data: { ownerId: actor.id, purpose: 'seller_document', storageKey: `k${seed++}`, mimeType: 'image/png', sizeBytes: 1 } });
     await t.prisma.sellerApplication.create({
-      data: { userId: actor.id, businessName, contactPhone: phone, city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'عام', idDocumentId: doc.id, pickupLat: PICKUP.lat, pickupLng: PICKUP.lng, pickupAddress: 'مقابل البوابة', status: 'approved' },
+      data: { userId: actor.id, businessName, contactPhone: phone, governorate: 'amman', city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'عام', idDocumentId: doc.id, pickupLat: PICKUP.lat, pickupLng: PICKUP.lng, pickupAddress: 'مقابل البوابة', status: 'approved' },
     });
     return actor;
   };
@@ -84,6 +84,8 @@ describe('Cart, orders, deposit and payments', () => {
       await t.http().delete(`/addresses/${addressId}`).set(seller.auth).expect(204);
       expect((await t.http().get('/addresses').set(buyer.auth)).body).toHaveLength(1);
       await t.http().post('/addresses').set(buyer.auth).send({ ...HOME, lat: 200 }).expect(400);
+      await t.http().post('/addresses').set(buyer.auth).send({ ...HOME, governorate: 'atlantis' }).expect(400);
+      await t.http().post('/addresses').set(buyer.auth).send({ ...HOME, governorate: undefined }).expect(400);
       expect((await t.http().post('/addresses').set(buyer.auth).send({ ...HOME, phone: '123' })).body.code).toBe('phone_invalid');
     });
 

@@ -71,6 +71,7 @@ export const API_ERROR_CODES = [
   'address_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
+  'delivery_taken',
   'courier_unavailable',
   'courier_invalid',
   'internal_error',
@@ -97,6 +98,8 @@ export interface UploadRef {
 export interface SellerApplicationInput {
   businessName: string;
   contactPhone: string;
+  /** Governorate of the pickup location, one of GOVERNORATES. */
+  governorate: string;
   city: string;
   address: string;
   activityType: string;
@@ -115,6 +118,7 @@ export interface SellerApplication {
   status: ApplicationStatus;
   businessName: string;
   contactPhone: string;
+  governorate: string | null;
   city: string;
   address: string;
   activityType: string;
@@ -317,6 +321,8 @@ export interface PublicSettings {
   /** How delivery is priced: by distance, or one fixed fee. */
   deliveryFeeMode: 'distance' | 'fixed';
   sameDayExtraFee: number;
+  /** Whether same-day delivery is offered at all. */
+  sameDayEnabled: boolean;
 }
 
 /** Everything the admin team can tune without a code change. */
@@ -330,14 +336,21 @@ export interface AdminSettings extends PublicSettings {
   deliveryFixedFee: number;
   /** Added to the delivery fee when the buyer asks for same-day delivery. */
   sameDayExtraFee: number;
-  /** Share of the delivery fee that goes to the courier. */
+  /** Fixed amount the platform keeps from each same-day delivery; the courier gets the rest of the fee. */
+  sameDayPlatformFee: number;
+  /** Next-day deliveries: share of the delivery fee that goes to the courier. */
   courierSharePercent: number;
   /** Offer new delivery tasks to the nearest available courier automatically. */
   autoAssign: boolean;
 }
 
+/** same_day: توصيل فوري خلال اليوم. next_day: توصيل ثاني يوم. */
+export type DeliverySpeed = 'same_day' | 'next_day';
+
 export interface AddressInput {
   label: string;
+  /** One of GOVERNORATES. */
+  governorate: string;
   city: string;
   details: string;
   phone: string;
@@ -369,9 +382,6 @@ export const ORDER_STATUSES = [
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 export type FundsStatus = 'none' | 'held' | 'released' | 'refunded';
 
-/** same_day: توصيل فوري خلال اليوم. next_day: توصيل ثاني يوم. */
-export type DeliverySpeed = 'same_day' | 'next_day';
-
 export interface OrderItemInput {
   listingId: string;
   quantity: number;
@@ -395,6 +405,8 @@ export interface OrderAmounts {
   distanceKm: number | null;
   /** One fee per order, however many items it holds. */
   deliveryFee: string;
+  /** How this order travels. Same-day needs seller and buyer in one governorate. */
+  deliverySpeed: DeliverySpeed;
   depositPercent: number;
   /** Paid online now. */
   depositAmount: string;
@@ -407,7 +419,7 @@ export const DEPOSIT_WINDOW_MINUTES = 30;
 
 export interface CheckoutQuote {
   /** One entry per order that will be created: items from one seller travel together. */
-  orders: (OrderAmounts & { sellerName: string; items: OrderLine[] })[];
+  orders: (OrderAmounts & { sellerName: string; items: OrderLine[]; sameDayAvailable: boolean })[];
   depositTotal: string;
   remainingTotal: string;
 }
@@ -426,7 +438,6 @@ export interface Order extends OrderAmounts {
   /** buyer | seller | admin | system (deposit not paid in time). */
   cancelledBy: string | null;
   issueReason: string | null;
-  deliverySpeed: DeliverySpeed;
   /** While awaiting the deposit: when the order will be cancelled if unpaid. */
   depositDueAt: string;
   events: { status: OrderStatus; note: string | null; createdAt: string }[];
@@ -520,3 +531,21 @@ export interface OrderDelivery {
   /** Shared only while the order is on its way. */
   location: { lat: number; lng: number; at: string } | null;
 }
+
+/** Jordan's twelve governorates. Same-day delivery runs within one governorate. */
+export const GOVERNORATES = [
+  { id: 'amman', ar: 'عمّان', en: 'Amman' },
+  { id: 'irbid', ar: 'إربد', en: 'Irbid' },
+  { id: 'zarqa', ar: 'الزرقاء', en: 'Zarqa' },
+  { id: 'balqa', ar: 'البلقاء', en: 'Balqa' },
+  { id: 'madaba', ar: 'مادبا', en: 'Madaba' },
+  { id: 'karak', ar: 'الكرك', en: 'Karak' },
+  { id: 'tafilah', ar: 'الطفيلة', en: 'Tafilah' },
+  { id: 'maan', ar: 'معان', en: "Ma'an" },
+  { id: 'aqaba', ar: 'العقبة', en: 'Aqaba' },
+  { id: 'mafraq', ar: 'المفرق', en: 'Mafraq' },
+  { id: 'jerash', ar: 'جرش', en: 'Jerash' },
+  { id: 'ajloun', ar: 'عجلون', en: 'Ajloun' },
+] as const;
+export type GovernorateId = (typeof GOVERNORATES)[number]['id'];
+export const GOVERNORATE_IDS: readonly string[] = GOVERNORATES.map((g) => g.id);

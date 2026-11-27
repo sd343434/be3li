@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS: AdminSettings = {
   deliveryFeePerKm: 0.25,
   deliveryFixedFee: 2,
   sameDayExtraFee: 1,
+  sameDayEnabled: true,
+  sameDayPlatformFee: 0.5,
   courierSharePercent: 80,
   autoAssign: false,
 };
@@ -38,9 +40,11 @@ const KEYS: Record<keyof AdminSettings, string> = {
   sameDayExtraFee: 'same_day_extra_fee',
   courierSharePercent: 'courier_share_percent',
   autoAssign: 'auto_assign',
+  sameDayEnabled: 'same_day_enabled',
+  sameDayPlatformFee: 'same_day_platform_fee',
 };
 
-type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign'>;
+type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled'>;
 
 const invalid = (message: string) => new ApiError(400, 'settings_invalid', message);
 
@@ -68,12 +72,15 @@ export class SettingsService {
       sameDayExtraFee: number('sameDayExtraFee'),
       courierSharePercent: number('courierSharePercent'),
       autoAssign: stored.get(KEYS.autoAssign) === true,
+      // On unless the admin team turned it off.
+      sameDayEnabled: stored.get(KEYS.sameDayEnabled) !== false,
+      sameDayPlatformFee: number('sameDayPlatformFee'),
     };
   }
 
   async publicSettings(): Promise<PublicSettings> {
-    const { currency, depositPercent, deliveryFeeMode, sameDayExtraFee } = await this.all();
-    return { currency, depositPercent, deliveryFeeMode, sameDayExtraFee };
+    const { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled } = await this.all();
+    return { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled };
   }
 
   async update(input: Partial<AdminSettings>): Promise<AdminSettings> {
@@ -107,6 +114,11 @@ export class SettingsService {
     range('deliveryFixedFee', 0, 1000);
     range('sameDayExtraFee', 0, 1000);
     range('courierSharePercent', 0, 100);
+    range('sameDayPlatformFee', 0, 1000);
+    if (input.sameDayEnabled !== undefined) {
+      if (typeof input.sameDayEnabled !== 'boolean') throw invalid('sameDayEnabled must be true or false');
+      changes.push([KEYS.sameDayEnabled, input.sameDayEnabled]);
+    }
     if (input.autoAssign !== undefined) {
       if (typeof input.autoAssign !== 'boolean') throw invalid('autoAssign must be true or false');
       changes.push([KEYS.autoAssign, input.autoAssign]);

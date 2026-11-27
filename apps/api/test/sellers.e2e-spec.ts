@@ -30,6 +30,7 @@ describe('Seller applications and review', () => {
   const form = async (auth: Record<string, string>, over: object = {}) => ({
     businessName: 'متجر سارة',
     contactPhone: '+962790000099',
+    governorate: 'amman',
     city: 'عمّان',
     address: 'شارع الجامعة، بناية 12',
     activityType: 'إلكترونيات',
@@ -103,6 +104,8 @@ describe('Seller applications and review', () => {
     it.each([
       ['no ID document', { idDocumentId: undefined }],
       ['no pickup location', { pickupLat: undefined, pickupLng: undefined }],
+      ['no governorate', { governorate: undefined }],
+      ['an unknown governorate', { governorate: 'atlantis' }],
       ['an impossible latitude', { pickupLat: 120 }],
       ['no pickup address', { pickupAddress: '' }],
       ['a one-letter business name', { businessName: 'A' }],

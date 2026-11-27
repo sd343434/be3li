@@ -18,6 +18,7 @@ import {
 } from 'class-validator';
 import type { ApplicationStatus } from '@be3li/shared';
 import { CurrentUser, Roles } from '../auth/decorators';
+import { GOVERNORATE_IDS } from '../common/governorates';
 import { SellersService } from './sellers.service';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -28,6 +29,9 @@ class ApplyDto {
 
   @IsString() @MaxLength(32)
   contactPhone!: string;
+
+  @IsIn(GOVERNORATE_IDS)
+  governorate!: string;
 
   @IsString() @trim() @Length(2, 60)
   city!: string;

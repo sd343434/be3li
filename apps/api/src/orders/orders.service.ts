@@ -61,6 +61,9 @@ interface PricedOrder {
   sellerName: string;
   delivery: boolean;
   distanceKm: number | null;
+  /** What this order actually gets; a same-day request falls back to next-day when it is not available. */
+  speed: DeliverySpeed;
+  sameDayAvailable: boolean;
   pickup: { lat: number; lng: number; address: string } | null;
   items: PricedItem[];
   amounts: Amounts;
@@ -166,7 +169,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Prices a basket and splits it into orders: items from the same seller that
    * are delivered by be3li travel together and pay one delivery fee.
    */
-  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number }, speed: DeliverySpeed): Promise<PricedOrder[]> {
+  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number; governorate: string | null }, requested: DeliverySpeed): Promise<PricedOrder[]> {
     if (new Set(items.map((i) => i.listingId)).size !== items.length) throw invalid('The same listing appears twice');
     const settings = await this.settings.all();
 
@@ -197,6 +200,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       const pickup = application ? { lat: application.pickupLat, lng: application.pickupLng, address: application.pickupAddress } : null;
       let km: number | null = null;
       let fee = new Prisma.Decimal(0);
+      let sameDayAvailable = false;
+      let speed: DeliverySpeed = 'next_day';
       if (group.delivery) {
         // Delivery is priced from the seller's pickup point to the buyer's address.
         if (!pickup) throw invalid('This seller has no pickup location yet');
@@ -206,8 +211,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           settings.deliveryFeeMode === 'fixed'
             ? money(new Prisma.Decimal(settings.deliveryFixedFee))
             : deliveryFee(km, settings.deliveryBaseFee, settings.deliveryFeePerKm);
-        // Same-day delivery costs a little more than next-day.
-        if (speed === 'same_day') fee = money(fee.add(settings.sameDayExtraFee));
+        // Same-day runs only inside one governorate, and only while the admin team offers it.
+        sameDayAvailable = settings.sameDayEnabled && !!application?.governorate && application.governorate === address.governorate;
+        if (requested === 'same_day' && sameDayAvailable) {
+          speed = 'same_day';
+          // It costs a little more than next-day.
+          fee = money(fee.add(settings.sameDayExtraFee));
+        }
       }
       // A seller's own commission rate, when the admin team set one, replaces the general rate.
       const commissionPercent = seller.commissionPercent?.toNumber() ?? settings.commissionPercent;
@@ -216,6 +226,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         sellerName: seller.businessName ?? seller.name ?? '',
         delivery: group.delivery,
         distanceKm: km,
+        speed,
+        sameDayAvailable,
         pickup,
         items: group.items,
         depositPercent: settings.depositPercent,
@@ -246,6 +258,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         items: o.items.map(lineDto),
         delivery: o.delivery,
         distanceKm: o.distanceKm,
+        deliverySpeed: o.speed,
+        sameDayAvailable: o.sameDayAvailable,
         depositPercent: o.depositPercent,
         itemsTotal: o.amounts.itemsTotal.toFixed(3),
         deliveryFee: o.amounts.deliveryFee.toFixed(3),
@@ -266,7 +280,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   async place(user: User, items: OrderItemInput[], addressId: string, speed: DeliverySpeed = 'next_day'): Promise<Order[]> {
     const address = await this.address(user, addressId);
     const priced = await this.price(user, items, address, speed);
-    const snapshot: AddressInput = { label: address.label, city: address.city, details: address.details, phone: address.phone, lat: address.lat, lng: address.lng };
+    const snapshot: AddressInput = { label: address.label, governorate: address.governorate ?? '', city: address.city, details: address.details, phone: address.phone, lat: address.lat, lng: address.lng };
     const depositDueAt = new Date(Date.now() + DEPOSIT_WINDOW_MS);
 
     const ids = await this.prisma.$transaction(async (tx) => {
@@ -281,7 +295,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             depositPercent: o.depositPercent,
             commissionPercent: o.commissionPercent,
             ...o.amounts,
-            deliverySpeed: speed,
+            deliverySpeed: o.speed,
             depositDueAt,
             address: snapshot as unknown as Prisma.InputJsonValue,
             pickup: (o.pickup ?? {}) as Prisma.InputJsonValue,
@@ -488,7 +502,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   async sellerConfirm(user: User, id: string): Promise<Order> {
     const order = await this.findFor(user, id);
     if (order.sellerId !== user.id) throw new ApiError(403, 'forbidden', 'Only the seller can confirm');
-    const { courierSharePercent } = await this.settings.all();
+    const { courierSharePercent, sameDayPlatformFee } = await this.settings.all();
+    const sameDay = order.deliverySpeed === 'same_day';
+    // Same-day: the platform keeps a fixed amount and the courier gets the rest.
+    // Next-day: the courier gets a share of the fee.
+    const courierEarning = sameDay
+      ? money(Prisma.Decimal.max(0, order.deliveryFee.sub(sameDayPlatformFee)))
+      : percentOf(order.deliveryFee, courierSharePercent);
     const deliveryId = await this.prisma.$transaction(async (tx) => {
       await this.move(tx, order, ['deposit_paid'], 'seller_confirmed', user.id);
       if (!order.delivery) return null;
@@ -497,7 +517,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         data: {
           orderId: order.id,
           fee: order.deliveryFee,
-          courierEarning: percentOf(order.deliveryFee, courierSharePercent),
+          courierEarning,
+          // Same-day tasks go out to every available courier; the first to accept takes it.
+          broadcast: sameDay,
           confirmCode: String(randomInt(0, 10000)).padStart(4, '0'),
         },
       });

@@ -13,7 +13,7 @@ import { usePlatform } from '../features/platform';
 export default function CheckoutScreen() {
   const { t } = useI18n();
   const { api } = useAuth();
-  const { price, deliveryLabel, sameDayExtraFee, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
+  const { price, deliveryLabel, sameDayExtraFee, sameDayEnabled, checkoutItems, setCheckoutItems, refreshCart } = usePlatform();
   const router = useRouter();
   const [addressId, setAddressId] = useState<string | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('next_day');
@@ -70,19 +70,24 @@ export default function CheckoutScreen() {
     <ListScreen title={t('checkout.title')} loading={false} empty={checkoutItems.length === 0 ? t('cart.empty') : null}>
       <AddressPicker value={addressId} onChange={setAddressId} />
 
-      {addressId && quote?.orders.some((o) => o.delivery) !== false ? (
+      {/* The choice appears only when same-day is on and at least one order can travel that way. */}
+      {sameDayEnabled && quote?.orders.some((o) => o.delivery) ? (
         <View style={{ gap: space.sm }}>
           <AppText variant="title" style={{ fontSize: 18 }}>{t('checkout.speed')}</AppText>
-          <Chips<DeliverySpeed>
-            wrap
-            testID="speed"
-            value={speed}
-            onChange={setSpeed}
-            options={[
-              { value: 'next_day', label: t('speed.next_day') },
-              { value: 'same_day', label: `${t('speed.same_day')}${sameDayExtraFee > 0 ? ` ${t('checkout.speedExtra', { amount: price(sameDayExtraFee) })}` : ''}` },
-            ]}
-          />
+          {quote.orders.some((o) => o.sameDayAvailable) ? (
+            <Chips<DeliverySpeed>
+              wrap
+              testID="speed"
+              value={speed}
+              onChange={setSpeed}
+              options={[
+                { value: 'next_day', label: t('speed.next_day') },
+                { value: 'same_day', label: `${t('speed.same_day')}${sameDayExtraFee > 0 ? ` ${t('checkout.speedExtra', { amount: price(sameDayExtraFee) })}` : ''}` },
+              ]}
+            />
+          ) : (
+            <AppText testID="same-day-unavailable" variant="muted" style={{ fontSize: 14 }}>{`${t('speed.next_day')} — ${t('checkout.sameDayUnavailable')}`}</AppText>
+          )}
         </View>
       ) : null}
 
@@ -99,6 +104,7 @@ export default function CheckoutScreen() {
               {order.delivery ? (
                 <>
                   <MoneyRow testID="delivery-fee" label={deliveryLabel(order.distanceKm)} value={price(order.deliveryFee)} />
+                  {sameDayEnabled ? <AppText testID="order-speed" variant="muted" style={{ fontSize: 13 }}>{t(`speed.${order.deliverySpeed}`)}</AppText> : null}
                   {order.items.length > 1 ? <AppText variant="muted" style={{ fontSize: 13 }}>{t('checkout.oneDelivery')}</AppText> : null}
                 </>
               ) : (

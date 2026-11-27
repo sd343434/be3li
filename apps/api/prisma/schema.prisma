@@ -144,6 +144,8 @@ model SellerApplication {
   pickupLat            Float             @map("pickup_lat")
   pickupLng            Float             @map("pickup_lng")
   pickupAddress        String            @map("pickup_address")
+  // محافظة موقع الاستلام (فاضية للطلبات القديمة).
+  governorate          String?
   status               ApplicationStatus @default(pending)
   reviewerId           String?           @map("reviewer_id") @db.Uuid
   rejectReason         String?           @map("reject_reason")
@@ -286,15 +288,17 @@ model Favorite {
 
 // عنوان تسليم للمشتري. الإحداثيات لازمة لحساب رسوم التوصيل حسب المسافة.
 model Address {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  label     String
-  city      String
-  details   String
-  phone     String
-  lat       Float
-  lng       Float
-  createdAt DateTime @default(now()) @map("created_at")
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  label       String
+  // المحافظة: التوصيل الفوري متاح لما البائع والمشتري بنفس المحافظة.
+  governorate String?
+  city        String
+  details     String
+  phone       String
+  lat         Float
+  lng         Float
+  createdAt   DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -468,6 +472,8 @@ model Delivery {
   orderId        String         @unique @map("order_id") @db.Uuid
   courierId      String?        @map("courier_id") @db.Uuid
   status         DeliveryStatus @default(unassigned)
+  // مهمة توصيل فوري: بتنعرض على كل المندوبين المتاحين، وأول واحد بيقبلها بياخدها.
+  broadcast      Boolean        @default(false)
   // المندوبون اللي رفضوا المهمة، عشان ما تنعرض عليهم مرة ثانية.
   rejectedBy     String[]       @default([]) @map("rejected_by") @db.Uuid
   fee            Decimal        @db.Decimal(14, 3)

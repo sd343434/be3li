@@ -365,7 +365,7 @@ describe('Photo listings, search and favorites', () => {
 
   describe('platform settings', () => {
     it('serves the currency publicly and lets only admins change it to a real one', async () => {
-      expect((await t.http().get('/settings').expect(200)).body).toEqual({ currency: 'JOD', depositPercent: 10, deliveryFeeMode: 'distance', sameDayExtraFee: 1 });
+      expect((await t.http().get('/settings').expect(200)).body).toEqual({ currency: 'JOD', depositPercent: 10, deliveryFeeMode: 'distance', sameDayExtraFee: 1, sameDayEnabled: true });
       await t.http().patch('/admin/settings').set(seller.auth).send({ currency: 'USD' }).expect(403);
       expect((await t.http().patch('/admin/settings').set(admin.auth).send({ currency: 'usd' }).expect(200)).body.currency).toBe('USD');
       expect((await t.http().get('/settings')).body.currency).toBe('USD');
@@ -377,7 +377,7 @@ describe('Photo listings, search and favorites', () => {
       const applicant = await t.user('+962790000063');
       const idDocumentId = (await t.http().post('/uploads').set(applicant.auth).attach('file', PNG(97), 'id.png').expect(201)).body.id;
       const app = (await t.http().post('/seller/application').set(applicant.auth).send({
-        businessName: 'محل أبو خالد', contactPhone: '+962790000099', city: 'إربد', address: 'شارع الحصن 4', activityType: 'أثاث',
+        businessName: 'محل أبو خالد', contactPhone: '+962790000099', governorate: 'amman', city: 'إربد', address: 'شارع الحصن 4', activityType: 'أثاث',
         idDocumentId, pickupLat: 32.55, pickupLng: 35.85, pickupAddress: 'قرب الدوار الثاني',
       }).expect(201)).body;
       await t.http().post(`/admin/seller-applications/${app.id}/approve`).set(admin.auth).expect(200);

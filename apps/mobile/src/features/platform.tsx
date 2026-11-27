@@ -12,6 +12,8 @@ interface PlatformValue {
   favoritesVersion: number;
   depositPercent: number;
   sameDayExtraFee: number;
+  /** False when the admin team switched same-day delivery off. */
+  sameDayEnabled: boolean;
   /** Label for a delivery fee: with the distance when it is priced by distance. */
   deliveryLabel(km: number | null): string;
   /** Number of lines in the cart, for the badge. */
@@ -33,6 +35,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const [depositPercent, setDepositPercent] = useState(10);
   const [feeMode, setFeeMode] = useState<'distance' | 'fixed'>('distance');
   const [sameDayExtraFee, setSameDayExtraFee] = useState(0);
+  const [sameDayEnabled, setSameDayEnabled] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [checkoutItems, setCheckoutItems] = useState<OrderItemInput[]>([]);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
@@ -47,6 +50,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
         setDepositPercent(s.depositPercent);
         setFeeMode(s.deliveryFeeMode);
         setSameDayExtraFee(s.sameDayExtraFee);
+        setSameDayEnabled(s.sameDayEnabled);
       })
       .catch(() => undefined);
   }, [api]);
@@ -100,13 +104,14 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       favoritesVersion,
       depositPercent,
       sameDayExtraFee,
+      sameDayEnabled,
       deliveryLabel: (km) => (feeMode === 'fixed' || km === null ? t('checkout.deliveryFeeFixed') : t('checkout.deliveryFee', { km })),
       cartCount,
       refreshCart,
       checkoutItems,
       setCheckoutItems,
     }),
-    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, sameDayExtraFee, feeMode, t, cartCount, refreshCart, checkoutItems],
+    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, sameDayExtraFee, sameDayEnabled, feeMode, t, cartCount, refreshCart, checkoutItems],
   );
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }

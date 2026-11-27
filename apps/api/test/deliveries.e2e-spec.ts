@@ -4,7 +4,7 @@ const PNG = (seed: number) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47
 type Actor = Awaited<ReturnType<TestApp['user']>>;
 
 const PICKUP = { lat: 31.9539, lng: 35.9106 };
-const HOME = { label: 'البيت', city: 'عمّان', details: 'شارع المدينة المنورة، بناية 5', phone: '0790000099', lat: 32.0439, lng: 35.9106 };
+const HOME = { label: 'البيت', governorate: 'amman', city: 'عمّان', details: 'شارع المدينة المنورة، بناية 5', phone: '0790000099', lat: 32.0439, lng: 35.9106 };
 
 describe('Couriers and delivery tasks', () => {
   let t: TestApp;
@@ -46,7 +46,7 @@ describe('Couriers and delivery tasks', () => {
     await t.prisma.user.update({ where: { id: seller.id }, data: { role: 'seller', sellerStatus: 'approved', businessName: 'متجر النور' } });
     const sellerDoc = await t.prisma.upload.create({ data: { ownerId: seller.id, purpose: 'seller_document', storageKey: `k${seed++}`, mimeType: 'image/png', sizeBytes: 1 } });
     await t.prisma.sellerApplication.create({
-      data: { userId: seller.id, businessName: 'متجر النور', contactPhone: '+962790000080', city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'عام', idDocumentId: sellerDoc.id, pickupLat: PICKUP.lat, pickupLng: PICKUP.lng, pickupAddress: 'مقابل البوابة', status: 'approved' },
+      data: { userId: seller.id, businessName: 'متجر النور', contactPhone: '+962790000080', governorate: 'amman', city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'عام', idDocumentId: sellerDoc.id, pickupLat: PICKUP.lat, pickupLng: PICKUP.lng, pickupAddress: 'مقابل البوابة', status: 'approved' },
     });
     buyer = await t.user('+962790000081');
     categoryId = (await t.http().post('/admin/categories').set(admin.auth).send({ slug: 'electronics', nameAr: 'إلكترونيات', nameEn: 'Electronics' }).expect(201)).body.id;
@@ -326,25 +326,113 @@ describe('Couriers and delivery tasks', () => {
     });
   });
 
-  describe('delivery speed', () => {
+  describe('same-day delivery', () => {
+    const quote = async (address = addressId, speed = 'same_day') => {
+      const imageId = (await t.http().post('/uploads').query({ purpose: 'listing_image' }).set(seller.auth).attach('file', PNG(seed++), 'p.png').expect(201)).body.id;
+      const listing = (await t.http().post('/listings').set(seller.auth).send({ categoryId, market: 'new', title: 'شاحن سريع أصلي', description: 'شاحن سريع أصلي مع كفالة سنة.', price: '100', city: 'عمّان', imageIds: [imageId] }).expect(201)).body;
+      return (await t.http().post('/checkout/quote').set(buyer.auth).send({ items: [{ listingId: listing.id, quantity: 1 }], addressId: address, deliverySpeed: speed }).expect(200)).body.orders[0];
+    };
+
     it('adds the same-day extra to the delivery fee and shows the speed to the courier', async () => {
       const { order, taskId } = await readyOrder({ speed: 'same_day' });
       // 4.000 by distance + 1.000 same-day extra
       expect(order).toMatchObject({ deliverySpeed: 'same_day', deliveryFee: '5.000', remainingAmount: '95.000' });
       const row = (await t.http().get('/admin/deliveries').set(admin.auth)).body.find((d: { id: string }) => d.id === taskId);
-      expect(row).toMatchObject({ speed: 'same_day', courierEarning: '4.000' });
+      // The platform keeps a fixed 0.500 of a same-day fee; the courier gets the rest.
+      expect(row).toMatchObject({ speed: 'same_day', courierEarning: '4.500' });
       const next = await readyOrder();
       expect(next.order).toMatchObject({ deliverySpeed: 'next_day', deliveryFee: '4.000' });
       await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: '00000000-0000-4000-8000-000000000000', quantity: 1 }], addressId, deliverySpeed: 'now' }).expect(400);
     });
 
-    it('uses the courier share and same-day extra the admin team set', async () => {
-      await t.http().patch('/admin/settings').set(admin.auth).send({ courierSharePercent: 50, sameDayExtraFee: 2 }).expect(200);
-      const { order, taskId } = await readyOrder({ speed: 'same_day' });
-      expect(order.deliveryFee).toBe('6.000');
-      const row = (await t.http().get('/admin/deliveries').set(admin.auth)).body.find((d: { id: string }) => d.id === taskId);
-      expect(row.courierEarning).toBe('3.000');
-      for (const bad of [{ courierSharePercent: 120 }, { sameDayExtraFee: -1 }, { autoAssign: 'yes' }]) {
+    it('is offered only when seller and buyer are in the same governorate', async () => {
+      expect(await quote()).toMatchObject({ sameDayAvailable: true, deliverySpeed: 'same_day' });
+      const irbid = (await t.http().post('/addresses').set(buyer.auth).send({ ...HOME, label: 'إربد', governorate: 'irbid', city: 'إربد', lat: 32.5556, lng: 35.85 }).expect(201)).body.id;
+      // Asked for same-day, but it crosses governorates: the order goes next-day at the next-day price.
+      const far = await quote(irbid);
+      expect(far).toMatchObject({ sameDayAvailable: false, deliverySpeed: 'next_day' });
+      const nextDay = await quote(irbid, 'next_day');
+      expect(far.deliveryFee).toBe(nextDay.deliveryFee);
+    });
+
+    it('can be switched off by the admin team, and on again', async () => {
+      await t.http().patch('/admin/settings').set(buyer.auth).send({ sameDayEnabled: false }).expect(403);
+      await t.http().patch('/admin/settings').set(admin.auth).send({ sameDayEnabled: false }).expect(200);
+      expect((await t.http().get('/settings').expect(200)).body.sameDayEnabled).toBe(false);
+      expect(await quote()).toMatchObject({ sameDayAvailable: false, deliverySpeed: 'next_day', deliveryFee: '4.000' });
+      const { order } = await readyOrder({ speed: 'same_day' });
+      expect(order).toMatchObject({ deliverySpeed: 'next_day', deliveryFee: '4.000' });
+
+      await t.http().patch('/admin/settings').set(admin.auth).send({ sameDayEnabled: true }).expect(200);
+      expect((await quote()).sameDayAvailable).toBe(true);
+    });
+
+    it('is not offered when the seller has no governorate on record', async () => {
+      await t.prisma.sellerApplication.updateMany({ data: { governorate: null } });
+      expect(await quote()).toMatchObject({ sameDayAvailable: false, deliverySpeed: 'next_day' });
+    });
+
+    it('goes out to every courier on shift, and the first to accept takes it', async () => {
+      const [a, b] = [await courier('+962790000090', { lat: 31.96, lng: 35.91 }), await courier('+962790000091', { lat: 32.5, lng: 35.8 })];
+      const offShift = await courier('+962790000092');
+      const { taskId, orderId } = await readyOrder({ speed: 'same_day' });
+
+      // Both couriers on shift see it as a new task, wherever they are; the one off shift does not.
+      for (const c of [a, b]) {
+        expect((await home(c)).tasks).toEqual([expect.objectContaining({ id: taskId, status: 'offered', speed: 'same_day' })]);
+        expect((await t.http().get('/notifications').set(c.auth).expect(200)).body.items[0]).toMatchObject({ type: 'delivery_offered', data: { orderId } });
+      }
+      expect((await home(offShift)).tasks).toEqual([]);
+      await task(offShift, taskId, 'accept').expect(404);
+      expect((await t.http().get('/admin/deliveries').set(admin.auth)).body[0]).toMatchObject({ status: 'unassigned', courier: null });
+
+      const results = await Promise.all([task(a, taskId, 'accept'), task(b, taskId, 'accept')]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const winner = results[0].status === 200 ? a : b;
+      const loser = winner === a ? b : a;
+      expect((await home(winner)).tasks[0]).toMatchObject({ id: taskId, status: 'accepted' });
+      expect(results.find((r) => r.status === 409)!.body.code).toBe('delivery_taken');
+      expect((await home(loser)).tasks).toEqual([]);
+      // A late tap gets the same clear answer.
+      expect((await task(loser, taskId, 'accept')).body.code).toBe('delivery_taken');
+      // From here it is a normal task for the winner.
+      await task(loser, taskId, 'picked-up').expect(404);
+      await task(winner, taskId, 'picked-up').expect(200);
+    });
+
+    it('lets a courier pass on a same-day task without taking it from the others', async () => {
+      const [a, b] = [await courier('+962790000090', { lat: 31.96, lng: 35.91 }), await courier('+962790000091', { lat: 31.97, lng: 35.91 })];
+      const { taskId } = await readyOrder({ speed: 'same_day' });
+      await task(a, taskId, 'reject').expect(204);
+      expect((await home(a)).tasks).toEqual([]);
+      await task(a, taskId, 'accept').expect(404);
+      expect((await home(b)).tasks).toHaveLength(1);
+      await task(b, taskId, 'accept').expect(200);
+    });
+
+    it('can still be assigned by the admin team', async () => {
+      const a = await courier('+962790000090');
+      const { taskId } = await readyOrder({ speed: 'same_day' });
+      expect((await assign(taskId, a.id).expect(200)).body).toMatchObject({ status: 'offered', courier: { id: a.id } });
+      await task(a, taskId, 'accept').expect(200);
+    });
+
+    it('uses the platform fee, courier share and same-day extra the admin team set', async () => {
+      await t.http().patch('/admin/settings').set(admin.auth).send({ courierSharePercent: 50, sameDayExtraFee: 2, sameDayPlatformFee: 1.5 }).expect(200);
+      const sameDay = await readyOrder({ speed: 'same_day' });
+      expect(sameDay.order.deliveryFee).toBe('6.000');
+      const rows = async () => (await t.http().get('/admin/deliveries').set(admin.auth)).body;
+      // Same-day: fee minus the platform's fixed 1.500.
+      expect((await rows()).find((d: { id: string }) => d.id === sameDay.taskId).courierEarning).toBe('4.500');
+      // Next-day: half of the 4.000 fee.
+      const nextDay = await readyOrder();
+      expect((await rows()).find((d: { id: string }) => d.id === nextDay.taskId).courierEarning).toBe('2.000');
+
+      // A platform fee larger than the delivery fee leaves the courier nothing, never a negative amount.
+      await t.http().patch('/admin/settings').set(admin.auth).send({ sameDayPlatformFee: 50 }).expect(200);
+      const big = await readyOrder({ speed: 'same_day' });
+      expect((await rows()).find((d: { id: string }) => d.id === big.taskId).courierEarning).toBe('0.000');
+      for (const bad of [{ courierSharePercent: 120 }, { sameDayExtraFee: -1 }, { sameDayPlatformFee: -1 }, { autoAssign: 'yes' }, { sameDayEnabled: 'no' }]) {
         expect((await t.http().patch('/admin/settings').set(admin.auth).send(bad)).status).toBe(400);
       }
     });

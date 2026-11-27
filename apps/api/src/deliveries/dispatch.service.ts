@@ -32,11 +32,23 @@ export class DispatchService implements DeliveryProvider {
   ) {}
 
   async dispatch(deliveryId: string): Promise<void> {
-    const { autoAssign } = await this.settings.all();
-    if (!autoAssign) return; // stays unassigned until the admin team assigns it
-
     const delivery = await this.prisma.delivery.findUnique({ where: { id: deliveryId }, include: { order: true } });
     if (!delivery || delivery.status !== 'unassigned') return;
+
+    // Same-day: tell every courier on shift; whoever accepts first carries it.
+    if (delivery.broadcast) {
+      const onShift = await this.prisma.courierProfile.findMany({
+        where: { isAvailable: true, userId: { notIn: delivery.rejectedBy }, user: { role: 'courier', isActive: true } },
+        select: { userId: true },
+      });
+      for (const courier of onShift) {
+        await this.notifications.notify(courier.userId, 'delivery_offered', { number: delivery.order.number, orderId: delivery.orderId });
+      }
+      return;
+    }
+
+    const { autoAssign } = await this.settings.all();
+    if (!autoAssign) return; // stays unassigned until the admin team assigns it
     const pickup = delivery.order.pickup as { lat?: number; lng?: number };
     if (typeof pickup.lat !== 'number' || typeof pickup.lng !== 'number') return;
 

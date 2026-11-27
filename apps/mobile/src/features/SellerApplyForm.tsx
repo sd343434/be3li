@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
+import { GovernoratePicker } from './GovernoratePicker';
 import {
   ApiClientError,
   errorKey,
@@ -96,6 +97,7 @@ export function SellerApplyForm({ previous, onDone }: { previous: SellerApplicat
   // After a rejection the old answers are filled in, ready to correct.
   const [businessName, setBusinessName] = useState(previous?.businessName ?? '');
   const [contactPhone, setContactPhone] = useState(previous?.contactPhone ?? user?.phone ?? '');
+  const [governorate, setGovernorate] = useState<string | null>(previous?.governorate ?? null);
   const [city, setCity] = useState(previous?.city ?? '');
   const [address, setAddress] = useState(previous?.address ?? '');
   const [activityType, setActivityType] = useState(previous?.activityType ?? '');
@@ -125,6 +127,7 @@ export function SellerApplyForm({ previous, onDone }: { previous: SellerApplicat
   }
 
   const complete =
+    governorate !== null &&
     businessName.trim().length >= 2 &&
     contactPhone.trim().length >= 6 &&
     city.trim().length >= 2 &&
@@ -143,6 +146,7 @@ export function SellerApplyForm({ previous, onDone }: { previous: SellerApplicat
       await api.seller.apply({
         businessName,
         contactPhone,
+        governorate: governorate ?? '',
         city,
         address,
         activityType,
@@ -165,6 +169,7 @@ export function SellerApplyForm({ previous, onDone }: { previous: SellerApplicat
 
       <Field testID="businessName" label={t('seller.businessName')} value={businessName} onChangeText={setBusinessName} maxLength={80} />
       <Field testID="contactPhone" label={t('seller.contactPhone')} hint={t('auth.phoneHint')} value={contactPhone} onChangeText={setContactPhone} keyboardType="phone-pad" ltr />
+      <GovernoratePicker testID="governorate" value={governorate} onChange={setGovernorate} />
       <Field testID="city" label={t('seller.city')} value={city} onChangeText={setCity} maxLength={60} />
       <Field testID="address" label={t('seller.address')} value={address} onChangeText={setAddress} maxLength={200} />
       <Field testID="activityType" label={t('seller.activityType')} hint={t('seller.activityHint')} value={activityType} onChangeText={setActivityType} maxLength={80} />

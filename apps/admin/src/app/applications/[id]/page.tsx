@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ApiClientError,
   errorKey,
+  GOVERNORATES,
   type AdminSellerApplication,
   type MessageKey,
   type UploadRef,
@@ -134,6 +135,7 @@ export default function ApplicationPage() {
                 <div className="kv"><dt>{t('account.phone')}</dt><dd className="ltr">{app.user.phone}</dd></div>
                 <div className="kv"><dt>{t('seller.contactPhone')}</dt><dd className="ltr">{app.contactPhone}</dd></div>
                 <div className="kv"><dt>{t('seller.activityType')}</dt><dd>{app.activityType}</dd></div>
+                <div className="kv"><dt>{t('address.governorate')}</dt><dd>{GOVERNORATES.find((g) => g.id === app.governorate)?.[locale === 'ar' ? 'ar' : 'en'] ?? '—'}</dd></div>
                 <div className="kv"><dt>{t('seller.city')}</dt><dd>{app.city}</dd></div>
                 <div className="kv"><dt>{t('seller.address')}</dt><dd>{app.address}</dd></div>
                 <div className="kv"><dt>{t('admin.submitted')}</dt><dd>{date.format(new Date(app.createdAt))}</dd></div>

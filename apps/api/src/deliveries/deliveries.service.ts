@@ -100,6 +100,14 @@ export class DeliveriesService {
   async home(courier: User): Promise<CourierHome> {
     const profile = await this.profile(courier);
     const today = startOfToday();
+    // Same-day tasks open to every courier on shift, minus the ones this courier passed on.
+    const open = profile.isAvailable && courier.isActive
+      ? await this.prisma.delivery.findMany({
+          where: { broadcast: true, status: 'unassigned', NOT: { rejectedBy: { has: courier.id } } },
+          include: taskInclude,
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
     const [tasks, doneToday] = await Promise.all([
       this.prisma.delivery.findMany({
         where: { courierId: courier.id, OR: [{ status: { in: ['offered', 'accepted', 'picked_up', 'out_for_delivery'] } }, { status: 'delivered', deliveredAt: { gte: today } }] },
@@ -116,7 +124,8 @@ export class DeliveriesService {
         earningsToday: (doneToday._sum.courierEarning ?? new Prisma.Decimal(0)).toFixed(3),
         cashInHand: (await this.cashInHand(courier.id)).toFixed(3),
       },
-      tasks: tasks.sort((a, b) => rank[a.status] - rank[b.status]).map(taskDto),
+      // An open same-day task looks like any other offer to the courier.
+      tasks: [...open.map((d) => ({ ...taskDto(d), status: 'offered' as const })), ...tasks.sort((a, b) => rank[a.status] - rank[b.status]).map(taskDto)],
     };
   }
 
@@ -146,7 +155,23 @@ export class DeliveriesService {
     return delivery;
   }
 
+  /** An open same-day task this courier may take: on shift, and not one they passed on. */
+  private async openFor(courier: User, id: string): Promise<boolean> {
+    const profile = await this.profile(courier);
+    if (!profile.isAvailable) return false;
+    return (await this.prisma.delivery.count({ where: { id, broadcast: true, status: 'unassigned', NOT: { rejectedBy: { has: courier.id } } } })) > 0;
+  }
+
   async accept(courier: User, id: string): Promise<DeliveryTask> {
+    if (await this.openFor(courier, id)) {
+      // First courier to accept takes it; everyone after finds it gone.
+      const claimed = await this.prisma.delivery.updateMany({ where: { id, broadcast: true, status: 'unassigned' }, data: { status: 'accepted', courierId: courier.id } });
+      if (claimed.count === 0) throw new ApiError(409, 'delivery_taken', 'Another courier took this task first');
+      return taskDto(await this.load(id));
+    }
+    // A same-day task that another courier already took: say so, rather than "not found".
+    const taken = await this.prisma.delivery.count({ where: { id, broadcast: true, status: { not: 'unassigned' }, courierId: { not: courier.id }, NOT: { rejectedBy: { has: courier.id } } } });
+    if (taken > 0 && (await this.profile(courier)).isAvailable) throw new ApiError(409, 'delivery_taken', 'Another courier took this task first');
     await this.mine(courier, id);
     const moved = await this.prisma.delivery.updateMany({ where: { id, courierId: courier.id, status: 'offered' }, data: { status: 'accepted' } });
     if (moved.count === 0) throw wrongState();
@@ -155,6 +180,11 @@ export class DeliveriesService {
 
   /** Turning a task down sends it on to the next courier (or back to the admin team). */
   async reject(courier: User, id: string): Promise<void> {
+    if (await this.openFor(courier, id)) {
+      // Passing on an open task only hides it from this courier.
+      await this.prisma.delivery.updateMany({ where: { id, broadcast: true, status: 'unassigned' }, data: { rejectedBy: { push: courier.id } } });
+      return;
+    }
     await this.mine(courier, id);
     const moved = await this.prisma.delivery.updateMany({
       where: { id, courierId: courier.id, status: 'offered' },
