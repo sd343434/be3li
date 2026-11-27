@@ -1,0 +1,39 @@
+/* هوية بيعلي — نفس قيم tokens.ts (في اختبار بيتأكد إنهم مطابقين). */
+:root {
+  --color-brand: #FF5B1F;
+  --color-brand-text: #C2410C;
+  --color-ink: #121826;
+  --color-used: #12A594;
+  --color-used-text: #0B5F55;
+  --color-used-badge: #0E8577;
+  --color-auction: #6D3FE0;
+  --color-screen: #FFFFFF;
+  --color-bg: #FFF7EE;
+  --color-surface: #FFFFFF;
+  --color-muted: #4B5563;
+  --color-muted-soft: #6B7280;
+  --color-delivery-bg: #FFF1E8;
+  --color-delivery-text: #9A3412;
+  --color-border: #EADFD2;
+  --color-danger: #B42318;
+  --color-white: #FFFFFF;
+
+  --font-family: 'Readex Pro', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+  --font-weight-text: 400;
+  --font-weight-button: 600;
+  --font-weight-heading: 700;
+
+  --radius-button: 14px;
+  --radius-card: 18px;
+  --radius-section: 28px;
+  --radius-pill: 999px;
+
+  --touch-min: 44px;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-xxl: 32px;
+}

@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "توصيل بيعلي",
+    "slug": "be3li-delivery",
+    "scheme": "be3li-delivery",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#121826"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.be3li.delivery"
+    },
+    "android": {
+      "package": "com.be3li.delivery",
+      "adaptiveIcon": {
+        "backgroundColor": "#121826",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-localization",
+      "expo-secure-store",
+      "expo-font"
+    ],
+    "extra": {
+      "supportsRTL": true
+    }
+  }
+}

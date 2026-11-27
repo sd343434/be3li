@@ -1,0 +1,15 @@
+# قاعدة البيانات للتطوير المحلي: docker compose up -d
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: be3li
+      POSTGRES_PASSWORD: be3li
+      POSTGRES_DB: be3li_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+volumes:
+  pgdata:

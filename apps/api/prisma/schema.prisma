@@ -1,0 +1,85 @@
+// بيعلي — قاعدة البيانات.
+// المرحلة 1: المستخدمون، رموز OTP، الجلسات، إعدادات المنصة.
+// باقي الجداول (القسم 9 من وثيقة المنتج) تُضاف مع مرحلتها.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  buyer
+  seller
+  admin
+  courier
+}
+
+enum SellerStatus {
+  none
+  pending
+  approved
+  rejected
+  suspended
+}
+
+enum Locale {
+  ar
+  en
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  phone        String       @unique // E.164
+  name         String?
+  role         Role         @default(buyer)
+  sellerStatus SellerStatus @default(none) @map("seller_status")
+  locale       Locale       @default(ar)
+  isActive     Boolean      @default(true) @map("is_active")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  sessions Session[]
+
+  @@map("users")
+}
+
+model OtpCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  phone      String
+  codeHash   String    @map("code_hash")
+  expiresAt  DateTime  @map("expires_at")
+  attempts   Int       @default(0)
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([phone, createdAt])
+  @@map("otp_codes")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  app              String    @default("mobile") // mobile | web | admin | courier
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// إعدادات تتحكم فيها الإدارة بدون تحديث للكود (مثل deposit_percent).
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}

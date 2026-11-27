@@ -1,0 +1,62 @@
+.admin-bar {
+  background: var(--color-ink);
+  color: var(--color-white);
+}
+.admin-bar .container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: var(--space-md);
+}
+.admin-bar .title {
+  font-weight: var(--font-weight-button);
+}
+.admin-main {
+  padding-block: var(--space-xl);
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-md);
+}
+.toolbar .field {
+  flex: 1 1 240px;
+}
+.toolbar select.input {
+  min-width: 160px;
+}
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+th,
+td {
+  padding: var(--space-md) var(--space-lg);
+  text-align: start;
+  white-space: nowrap;
+}
+thead th {
+  background: var(--color-bg);
+  font-weight: var(--font-weight-button);
+  font-size: 0.85rem;
+}
+tbody tr + tr td {
+  border-top: 1px solid var(--color-border);
+}
+td.actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+.pager {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}

@@ -1,0 +1,18 @@
+{
+  "name": "be3li",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev:api": "pnpm --filter @be3li/api dev",
+    "dev:web": "pnpm --filter @be3li/web dev",
+    "dev:admin": "pnpm --filter @be3li/admin dev",
+    "dev:mobile": "pnpm --filter @be3li/mobile start",
+    "dev:courier": "pnpm --filter @be3li/courier start",
+    "db:migrate": "pnpm --filter @be3li/api db:migrate",
+    "db:seed": "pnpm --filter @be3li/api db:seed",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build"
+  }
+}
