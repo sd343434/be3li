@@ -60,3 +60,139 @@ td.actions {
   justify-content: space-between;
   align-items: center;
 }
+
+.admin-bar .container.admin-nav {
+  justify-content: flex-start;
+  gap: var(--space-xs);
+  padding-block: 0;
+}
+.admin-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-lg);
+  color: #d1d5db;
+  text-decoration: none;
+  font-weight: var(--font-weight-button);
+  border-bottom: 3px solid transparent;
+}
+.admin-nav a[aria-current='page'] {
+  color: var(--color-white);
+  border-bottom-color: var(--color-brand);
+}
+.admin-nav a:focus-visible {
+  outline-color: var(--color-white);
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.tabs button[aria-pressed='true'] {
+  background: var(--color-ink);
+  color: var(--color-white);
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-lg);
+  align-items: start;
+}
+.detail-grid h2 {
+  font-size: 1.1rem;
+  margin-bottom: var(--space-sm);
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: var(--space-sm);
+}
+.kv dt {
+  color: var(--color-muted);
+}
+.kv dd {
+  margin: 0;
+  font-weight: var(--font-weight-button);
+  text-align: end;
+}
+.doc-preview {
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+iframe.doc-preview {
+  height: 420px;
+}
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  align-items: center;
+}
+textarea.input {
+  padding-block: var(--space-md);
+  min-height: 96px;
+  resize: vertical;
+}
+
+.cat {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.cat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  flex-wrap: wrap;
+}
+.cat-row.main {
+  background: var(--color-bg);
+  font-weight: var(--font-weight-button);
+}
+.cat-row + .cat-row {
+  border-top: 1px solid var(--color-border);
+}
+.cat-row.sub {
+  padding-inline-start: var(--space-xxl);
+}
+.cat-form {
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-card);
+  padding: var(--space-xl);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-md);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--touch-min);
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-ink);
+}
+.attr {
+  background: var(--color-bg);
+  border-radius: var(--radius-button);
+  padding: var(--space-md);
+}
+
+@media (max-width: 760px) {
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+}

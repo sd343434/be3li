@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiClientError, errorKey, roleKey, sellerStatusKey, type MessageKey } from '@be3li/shared';
@@ -7,7 +8,7 @@ import { useAuth, useI18n } from '@be3li/web-kit';
 import { SiteHeader } from '../SiteHeader';
 
 export default function AccountPage() {
-  const { status, user, api, setUser, signOut } = useAuth();
+  const { status, user, api, setUser, signOut, refreshUser } = useAuth();
   const { t, locale } = useI18n();
   const router = useRouter();
   const [name, setName] = useState('');
@@ -21,6 +22,11 @@ export default function AccountPage() {
   useEffect(() => {
     setName(user?.name ?? '');
   }, [user?.name]);
+
+  // Pick up a review decision made since the page was last opened.
+  useEffect(() => {
+    if (status === 'signedIn') void refreshUser();
+  }, [status, refreshUser]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -59,6 +65,11 @@ export default function AccountPage() {
                 <dd>{t(sellerStatusKey(user.sellerStatus))}</dd>
               </div>
             </dl>
+            {user.role === 'buyer' || user.role === 'seller' ? (
+              <Link className={`btn btn-block ${user.sellerStatus === 'none' ? 'btn-brand' : 'btn-outline'}`} href="/sell">
+                {t(user.sellerStatus === 'none' ? 'seller.applyCta' : 'seller.applyTitle')}
+              </Link>
+            ) : null}
             <form className="stack" onSubmit={save}>
               <div className="field">
                 <label htmlFor="name">{t('account.name')}</label>

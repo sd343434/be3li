@@ -1,5 +1,8 @@
 import type { UPLOAD_MIME_TYPES } from '@be3li/shared';
 
+/** Same limit the apps check before uploading (UPLOAD_MAX_BYTES in @be3li/shared). */
+export const UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+
 export type AllowedMime = (typeof UPLOAD_MIME_TYPES)[number];
 
 /**

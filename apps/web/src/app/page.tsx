@@ -11,7 +11,7 @@ const icon = { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke
 export default function HomePage() {
   const { t } = useI18n();
   const { status } = useAuth();
-  const start = status === 'signedIn' ? '/account' : '/login';
+  const start = status === 'signedIn' ? '/sell' : '/login';
 
   return (
     <>

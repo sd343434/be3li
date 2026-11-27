@@ -141,3 +141,12 @@
     padding: var(--space-xl);
   }
 }
+
+.file-input {
+  padding-block: 10px;
+  height: auto;
+  border-style: dashed;
+}
+.account h2 {
+  font-size: 1.2rem;
+}

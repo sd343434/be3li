@@ -29,7 +29,18 @@
       "output": "single",
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-router", "expo-localization", "expo-secure-store", "expo-font"],
+    "plugins": [
+      "expo-router",
+      "expo-localization",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "بيعلي بيستخدم موقعك لتحديد مكان استلام الطلبات من البائع."
+        }
+      ]
+    ],
     "extra": {
       "supportsRTL": true
     }

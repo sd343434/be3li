@@ -59,6 +59,8 @@ interface AuthValue {
   verifyOtp(phone: string, code: string, locale: Locale): Promise<void>;
   signOut(): Promise<void>;
   setUser(user: User): void;
+  /** Re-reads the account, e.g. to pick up a seller approval. */
+  refreshUser(): Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -148,9 +150,17 @@ export function AuthProvider({
     setStatus('signedOut');
   }, [api]);
 
+  const refreshUser = useCallback(async () => {
+    try {
+      setUser(await api.me());
+    } catch {
+      // Keep showing what we have; a rejected session is handled by onSignedOut.
+    }
+  }, [api]);
+
   const value = useMemo(
-    () => ({ status, user, api, verifyOtp, signOut, setUser }),
-    [status, user, api, verifyOtp, signOut],
+    () => ({ status, user, api, verifyOtp, signOut, setUser, refreshUser }),
+    [status, user, api, verifyOtp, signOut, refreshUser],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

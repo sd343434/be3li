@@ -13,12 +13,12 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { User } from '@prisma/client';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { UPLOAD_MAX_BYTES, type UploadRef } from '@be3li/shared';
+import type { UploadRef } from '@be3li/shared';
 import { CurrentUser } from '../auth/decorators';
 import { ApiError } from '../common/api-error';
 import { PrismaService } from '../prisma/prisma.service';
 import { STORAGE_PROVIDER, type StorageProvider } from '../storage/storage.provider';
-import { EXTENSIONS, sniffMime } from './sniff';
+import { EXTENSIONS, sniffMime, UPLOAD_MAX_BYTES } from './sniff';
 
 /** Private verification documents: only the owner and admins can read them back. */
 @Controller('uploads')

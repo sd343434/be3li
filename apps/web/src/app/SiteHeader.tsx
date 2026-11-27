@@ -15,9 +15,14 @@ export function SiteHeader() {
       <nav aria-label={t('brand.name')}>
         <LanguageToggle />
         {status === 'signedIn' ? (
-          <Link className="btn btn-small btn-ink" href="/account">
-            {t('nav.account')}
-          </Link>
+          <>
+            <Link className="btn btn-small btn-outline" href="/notifications">
+              {t('notif.title')}
+            </Link>
+            <Link className="btn btn-small btn-ink" href="/account">
+              {t('nav.account')}
+            </Link>
+          </>
         ) : (
           <Link className="btn btn-small btn-outline" href="/login">
             {t('nav.login')}
