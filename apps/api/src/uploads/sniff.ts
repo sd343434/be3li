@@ -1,5 +1,9 @@
 import type { UPLOAD_MIME_TYPES } from '@be3li/shared';
 
+/** Reels: up to two minutes, and a size that fits a phone video of that length. */
+export const VIDEO_MAX_SECONDS = 120;
+export const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+
 /** Same limit the apps check before uploading (UPLOAD_MAX_BYTES in @be3li/shared). */
 export const UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 

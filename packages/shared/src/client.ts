@@ -29,6 +29,7 @@ import type {
   ListingInput,
   ListingPage,
   ListingQuery,
+  ReelItem,
   PublicSettings,
   CategoryNode,
   NotificationList,
@@ -201,6 +202,13 @@ export function createApiClient(options: ApiClientOptions) {
       return authed<UploadRef>('/uploads', { method: 'POST', body: form });
     },
 
+    /** Uploads a reel's video (MP4 / MOV, up to two minutes). Approved sellers only. */
+    uploadListingVideo(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
+      const form = new FormData();
+      form.append('file', file as Blob);
+      return authed<UploadRef>('/uploads?purpose=listing_video', { method: 'POST', body: form });
+    },
+
     /** Uploads a public listing photo (images only). */
     uploadListingImage(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
       const form = new FormData();
@@ -233,6 +241,12 @@ export function createApiClient(options: ApiClientOptions) {
       async get(id: string): Promise<Listing> {
         if (await options.tokens.get()) return authed<Listing>(`/listings/${id}`);
         return parse(await raw(`/listings/${id}`, { method: 'GET' }));
+      },
+      /** Public: reels, newest first, optionally for one market. */
+      async reels(query: { market?: 'new' | 'used'; page?: number } = {}): Promise<{ items: ReelItem[]; total: number }> {
+        const params = new URLSearchParams();
+        for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));
+        return parse(await raw(`/reels?${params}`, { method: 'GET' }));
       },
       create: (input: ListingInput) => post<Listing>('/listings', input),
       update: (id: string, input: Partial<ListingInput>) => patch<Listing>(`/listings/${id}`, input),

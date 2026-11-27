@@ -22,4 +22,12 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...base, NODE_ENV: 'production', OTP_DEV_ECHO: 'true' })).toThrow(/OTP_DEV_ECHO/);
     expect(() => loadEnv({ ...base, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER/);
   });
+
+  it('uses the local disk unless an S3 bucket is fully configured', () => {
+    expect(loadEnv(base).s3).toBeUndefined();
+    expect(() => loadEnv({ ...base, STORAGE_DRIVER: 's3' })).toThrow(/S3_ENDPOINT/);
+    expect(() => loadEnv({ ...base, STORAGE_DRIVER: 'ftp' })).toThrow(/STORAGE_DRIVER/);
+    const env = loadEnv({ ...base, STORAGE_DRIVER: 's3', S3_ENDPOINT: 'https://s3.eu-central-1.wasabisys.com', S3_REGION: 'eu-central-1', S3_BUCKET: 'be3li', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's' });
+    expect(env.s3).toMatchObject({ bucket: 'be3li', region: 'eu-central-1' });
+  });
 });

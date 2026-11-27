@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GOVERNORATE_IDS as SHARED_GOVERNORATES, UPLOAD_MAX_BYTES as SHARED_LIMIT } from '@be3li/shared';
+import { GOVERNORATE_IDS as SHARED_GOVERNORATES, UPLOAD_MAX_BYTES as SHARED_LIMIT, VIDEO_MAX_BYTES as SHARED_VIDEO_BYTES, VIDEO_MAX_SECONDS as SHARED_VIDEO_SECONDS } from '@be3li/shared';
 import { GOVERNORATE_IDS } from './common/governorates';
-import { UPLOAD_MAX_BYTES } from './uploads/sniff';
+import { UPLOAD_MAX_BYTES, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS } from './uploads/sniff';
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -22,6 +22,8 @@ describe('@be3li/shared in the API', () => {
 
   it('agrees with the apps on the upload size limit', () => {
     expect(UPLOAD_MAX_BYTES).toBe(SHARED_LIMIT);
+    expect(VIDEO_MAX_BYTES).toBe(SHARED_VIDEO_BYTES);
+    expect(VIDEO_MAX_SECONDS).toBe(SHARED_VIDEO_SECONDS);
   });
 
   it('agrees with the apps on the list of governorates', () => {

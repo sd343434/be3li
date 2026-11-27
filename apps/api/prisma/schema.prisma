@@ -116,13 +116,15 @@ enum ApplicationStatus {
 // ملف مرفوع (وثائق التحقق حالياً). الملف نفسه بالتخزين، وهون بياناته فقط.
 // الوثائق خاصة: بيشوفها صاحبها والمشرفون فقط.
 model Upload {
-  id         String   @id @default(uuid()) @db.Uuid
-  ownerId    String   @map("owner_id") @db.Uuid
-  purpose    String // seller_document (خاص) | listing_image (عام)
-  storageKey String   @unique @map("storage_key")
-  mimeType   String   @map("mime_type")
-  sizeBytes  Int      @map("size_bytes")
-  createdAt  DateTime @default(now()) @map("created_at")
+  id              String   @id @default(uuid()) @db.Uuid
+  ownerId         String   @map("owner_id") @db.Uuid
+  purpose         String // seller_document | delivery_proof (خاص) · listing_image | listing_video (عام)
+  storageKey      String   @unique @map("storage_key")
+  mimeType        String   @map("mime_type")
+  sizeBytes       Int      @map("size_bytes")
+  // مدة الفيديو بالثواني (للريلز فقط).
+  durationSeconds Float?   @map("duration_seconds")
+  createdAt       DateTime @default(now()) @map("created_at")
 
   owner User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   media ListingMedia?

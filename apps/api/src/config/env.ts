@@ -15,6 +15,8 @@ export interface Env {
   trustProxy: boolean;
   /** Where LocalDiskStorage keeps uploaded files. */
   uploadDir: string;
+  /** Set when files go to an S3-compatible bucket (Wasabi) instead of the local disk. */
+  s3?: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string };
 }
 
 export const ENV = Symbol('ENV');
@@ -59,6 +61,19 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
   const region = source.DEFAULT_PHONE_REGION?.trim().toUpperCase();
 
+  const storageDriver = source.STORAGE_DRIVER ?? 'local';
+  if (storageDriver !== 'local' && storageDriver !== 's3') throw new Error(`Unknown STORAGE_DRIVER "${storageDriver}"`);
+  const s3 =
+    storageDriver === 's3'
+      ? {
+          endpoint: required(source, 'S3_ENDPOINT'),
+          region: required(source, 'S3_REGION'),
+          bucket: required(source, 'S3_BUCKET'),
+          accessKeyId: required(source, 'S3_ACCESS_KEY_ID'),
+          secretAccessKey: required(source, 'S3_SECRET_ACCESS_KEY'),
+        }
+      : undefined;
+
   return {
     nodeEnv,
     port: Number(source.PORT ?? 4000),
@@ -72,5 +87,6 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     corsOrigins: list(source.CORS_ORIGINS),
     trustProxy: source.TRUST_PROXY === 'true',
     uploadDir: source.UPLOAD_DIR || join(process.cwd(), 'storage'),
+    s3,
   };
 }

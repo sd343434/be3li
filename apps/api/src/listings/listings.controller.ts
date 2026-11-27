@@ -19,7 +19,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import type { AttributeValues, ItemCondition, ListingSort, Market } from '@be3li/shared';
+import type { AttributeValues, ItemCondition, ListingSort, ListingType, Market } from '@be3li/shared';
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service';
 import { ApprovedSeller, CurrentUser, Public, Roles } from '../auth/decorators';
@@ -65,6 +65,12 @@ class CreateListingDto extends ListingOptionsDto {
 
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsUUID(undefined, { each: true })
   imageIds!: string[];
+
+  @IsOptional() @IsIn(['photo', 'reel'])
+  listingType?: 'photo' | 'reel';
+
+  @IsOptional() @IsUUID()
+  videoId?: string;
 }
 
 class UpdateListingDto extends ListingOptionsDto {
@@ -117,6 +123,17 @@ class SearchDto {
   @IsOptional() @IsIn(['newest', 'cheapest'])
   sort?: ListingSort;
 
+  @IsOptional() @IsIn(['photo', 'reel', 'auction'])
+  listingType?: ListingType;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500)
+  page?: number;
+}
+
+class ReelsDto {
+  @IsOptional() @IsIn(['new', 'used'])
+  market?: Market;
+
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500)
   page?: number;
 }
@@ -148,6 +165,12 @@ export class ListingsController {
   @Get('listings')
   search(@Query() query: SearchDto) {
     return this.listings.search(query);
+  }
+
+  @Public()
+  @Get('reels')
+  reels(@Query() query: ReelsDto) {
+    return this.listings.reels(query);
   }
 
   /** Public, but a signed-in owner or admin can also open a hidden listing. */

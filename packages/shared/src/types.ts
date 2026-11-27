@@ -58,6 +58,7 @@ export const API_ERROR_CODES = [
   'application_already_reviewed',
   'upload_invalid',
   'upload_too_large',
+  'video_too_long',
   'seller_state_invalid',
   'category_invalid',
   'category_has_children',
@@ -258,8 +259,12 @@ export interface ListingInput {
   city: string;
   quantity?: number;
   deliveryEnabled?: boolean;
-  /** Upload ids of 1–10 listing images, in display order. */
+  /** Upload ids of 1–10 listing images, in display order. A reel takes exactly one: its cover. */
   imageIds: string[];
+  /** `photo` (default) or `reel`. */
+  listingType?: 'photo' | 'reel';
+  /** Upload id of the reel's video. Required for a reel. */
+  videoId?: string;
 }
 
 /** What a card in a grid needs. */
@@ -276,6 +281,8 @@ export interface ListingCard {
   isRealEstate: boolean;
   /** Upload id of the first image; build its URL with `mediaUrl`. */
   coverImageId: string | null;
+  /** Upload id of the reel's video, for reels. */
+  videoId: string | null;
   status: ListingStatus;
   createdAt: string;
 }
@@ -292,6 +299,12 @@ export interface Listing extends ListingCard {
   seller: { id: string; businessName: string; verified: boolean };
 }
 
+/** A reel in the feed: the card plus what the full-screen player shows. */
+export interface ReelItem extends ListingCard {
+  quantity: number;
+  seller: { id: string; businessName: string; verified: boolean };
+}
+
 export interface ListingQuery {
   q?: string;
   market?: Market;
@@ -302,6 +315,7 @@ export interface ListingQuery {
   condition?: ItemCondition;
   sort?: ListingSort;
   page?: number;
+  listingType?: ListingType;
 }
 
 export interface ListingPage {
@@ -577,3 +591,7 @@ export interface Wallet {
 
 export const WALLET_TOPUP_MIN = 1;
 export const WALLET_TOPUP_MAX = 1000;
+
+/** Reels: MP4 / MOV, up to two minutes. */
+export const VIDEO_MAX_SECONDS = 120;
+export const VIDEO_MAX_BYTES = 100 * 1024 * 1024;

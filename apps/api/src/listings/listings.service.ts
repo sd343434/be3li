@@ -9,6 +9,7 @@ import type {
   ListingInput,
   ListingPage,
   ListingQuery,
+  ReelItem,
 } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { normalizeArabic, searchTerms } from '../common/arabic';
@@ -49,7 +50,8 @@ export function toCard(l: WithCard): ListingCard {
     city: l.city,
     deliveryEnabled: l.deliveryEnabled,
     isRealEstate: l.category.isRealEstate,
-    coverImageId: l.media[0]?.uploadId ?? null,
+    coverImageId: l.media.find((m) => m.type === 'image')?.uploadId ?? null,
+    videoId: l.media.find((m) => m.type === 'video')?.uploadId ?? null,
     status: l.status,
     createdAt: l.createdAt.toISOString(),
   };
@@ -77,7 +79,7 @@ export class ListingsService {
       description: l.description,
       quantity: l.quantity,
       attributes: l.attributes as AttributeValues,
-      imageIds: l.media.map((m) => m.uploadId),
+      imageIds: l.media.filter((m) => m.type === 'image').map((m) => m.uploadId),
       hiddenReason: l.hiddenReason,
       category: { id: l.category.id, nameAr: l.category.nameAr, nameEn: l.category.nameEn, parentId: l.category.parentId },
       attributesSchema: this.schemaOf(l.category),
@@ -172,15 +174,36 @@ export class ListingsService {
     });
   }
 
+  /** A reel's video must be this seller's own uploaded video, not attached elsewhere. */
+  private async checkVideo(seller: User, videoId: string | undefined) {
+    if (!videoId) throw invalid('A reel needs a video');
+    const video = await this.prisma.upload.findFirst({ where: { id: videoId, ownerId: seller.id, purpose: 'listing_video' }, include: { media: true } });
+    if (!video) throw invalid('Unknown video');
+    if (video.media) throw invalid('This video is already used by another listing');
+  }
+
   async create(seller: User, input: ListingInput): Promise<Listing> {
+    const reel = input.listingType === 'reel';
     const { row } = await this.prepare(seller, input);
     await this.checkImages(seller, input.imageIds);
+    if (reel) {
+      // A reel is one video and one cover image.
+      if (input.imageIds.length !== 1) throw invalid('A reel takes exactly one cover image');
+      await this.checkVideo(seller, input.videoId);
+    } else if (input.videoId) {
+      throw invalid('Only reels carry a video');
+    }
     const created = await this.prisma.listing.create({
       data: {
         ...row,
         sellerId: seller.id,
-        listingType: 'photo',
-        media: { create: input.imageIds.map((uploadId, order) => ({ uploadId, order })) },
+        listingType: reel ? 'reel' : 'photo',
+        media: {
+          create: [
+            ...input.imageIds.map((uploadId, order) => ({ uploadId, order, type: 'image' })),
+            ...(reel ? [{ uploadId: input.videoId!, order: 100, type: 'video' }] : []),
+          ],
+        },
       },
     });
     return this.toDetail((await this.detail(created.id))!);
@@ -198,12 +221,16 @@ export class ListingsService {
   async update(seller: User, id: string, input: Partial<ListingInput>): Promise<Listing> {
     const current = await this.owned(seller, id);
     const { row } = await this.prepare(seller, input, current);
-    if (input.imageIds) await this.checkImages(seller, input.imageIds, id);
+    if (input.imageIds) {
+      await this.checkImages(seller, input.imageIds, id);
+      if (current.listingType === 'reel' && input.imageIds.length !== 1) throw invalid('A reel takes exactly one cover image');
+    }
     await this.prisma.$transaction(async (tx) => {
       await tx.listing.update({ where: { id }, data: row });
       if (input.imageIds) {
-        await tx.listingMedia.deleteMany({ where: { listingId: id } });
-        await tx.listingMedia.createMany({ data: input.imageIds.map((uploadId, order) => ({ listingId: id, uploadId, order })) });
+        // Only the images are replaced; a reel keeps its video.
+        await tx.listingMedia.deleteMany({ where: { listingId: id, type: 'image' } });
+        await tx.listingMedia.createMany({ data: input.imageIds.map((uploadId, order) => ({ listingId: id, uploadId, order, type: 'image' })) });
       }
     });
     return this.toDetail((await this.detail(id))!);
@@ -226,6 +253,7 @@ export class ListingsService {
   async search(query: ListingQuery): Promise<ListingPage> {
     const and: Prisma.ListingWhereInput[] = [PUBLIC];
     if (query.market) and.push({ market: query.market });
+    if (query.listingType) and.push({ listingType: query.listingType });
     if (query.condition) and.push({ condition: query.condition });
     if (query.categoryId) and.push({ OR: [{ categoryId: query.categoryId }, { category: { parentId: query.categoryId } }] });
     if (query.priceMin !== undefined) and.push({ price: { gte: query.priceMin } });
@@ -247,6 +275,23 @@ export class ListingsService {
       this.prisma.listing.count({ where }),
     ]);
     return { items: rows.map(toCard), total, page, pageSize: PAGE_SIZE };
+  }
+
+  /** The reels feed: newest first, with what the full-screen player needs. */
+  async reels(query: { market?: 'new' | 'used'; page?: number }): Promise<{ items: ReelItem[]; total: number }> {
+    const where = { AND: [PUBLIC, { listingType: 'reel' as const }, ...(query.market ? [{ market: query.market }] : [])] };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.listing.findMany({ where, include: { ...cardInclude, seller: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: ((query.page ?? 1) - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+      this.prisma.listing.count({ where }),
+    ]);
+    return {
+      total,
+      items: rows.map((l) => ({
+        ...toCard(l),
+        quantity: l.quantity,
+        seller: { id: l.seller.id, businessName: l.seller.businessName ?? l.seller.name ?? '', verified: l.seller.sellerStatus === 'approved' },
+      })),
+    };
   }
 
   /** Public detail. The owner and admins can also open a hidden listing. */
