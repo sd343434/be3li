@@ -138,7 +138,7 @@ export default function Home() {
               accessibilityRole="button"
               accessibilityLabel={button.label}
               onPress={() => router.push(button.href)}
-              style={{ width: touch.min, height: touch.min, borderRadius: radius.button, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}
+              style={{ width: touch.min, height: touch.min, borderRadius: radius.button, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}
             >
               <Icon name={button.icon} size={22} />
               {button.count > 0 ? (
@@ -152,7 +152,7 @@ export default function Home() {
       </View>
 
       <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', gap: space.sm }}>
-        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.lg, borderRadius: radius.button, backgroundColor: colors.bg }}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.lg, borderRadius: radius.button, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }}>
           <Icon name="search" size={20} color={colors.muted} />
           <TextInput
             testID="search"
@@ -173,7 +173,7 @@ export default function Home() {
             setDraft(filters);
             setFiltersOpen((open) => !open);
           }}
-          style={{ width: 48, height: 48, borderRadius: radius.button, backgroundColor: activeFilters ? colors.ink : colors.bg, alignItems: 'center', justifyContent: 'center' }}
+          style={{ width: 48, height: 48, borderRadius: radius.button, backgroundColor: activeFilters ? colors.ink : colors.white, borderWidth: 1, borderColor: activeFilters ? colors.ink : colors.border, alignItems: 'center', justifyContent: 'center' }}
         >
           <Icon name="sliders" size={22} color={activeFilters ? colors.white : colors.ink} />
         </Pressable>

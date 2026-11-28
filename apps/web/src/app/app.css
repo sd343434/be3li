@@ -252,3 +252,5 @@ main.container { padding-block: var(--space-lg) var(--space-xxl); min-height: 60
 .banner { position: relative; flex: 0 0 100%; scroll-snap-align: start; display: block; border-radius: var(--radius-card); overflow: hidden; background: var(--color-bg); }
 .banner img { width: 100%; aspect-ratio: 3 / 1; max-height: 320px; object-fit: cover; display: block; }
 .banner-tag { position: absolute; top: 10px; inset-inline-start: 10px; padding: 2px 10px; border-radius: 999px; background: rgba(18, 24, 38, 0.6); color: #fff; font-size: 0.7rem; }
+
+.search .input { background: #fff; }

@@ -4,7 +4,7 @@ import { ActivityIndicator, FlatList, Image, Platform, Pressable, Share, Text, V
 import { AppText, colors, fonts, Icon, radius, space, touch, useAuth, useI18n, type IconName } from '@be3li/mobile-kit';
 import type { Market, MessageKey, ReelItem } from '@be3li/shared';
 import { usePlatform } from '../../features/platform';
-import { ReelVideo } from '../../features/ReelVideo';
+import { ReelBackdrop, ReelVideo } from '../../features/ReelVideo';
 
 type Tab = Market | 'auction';
 const TABS: { id: Tab; label: MessageKey }[] = [
@@ -150,9 +150,12 @@ export default function Reels() {
             return (
               <View testID="reel" style={{ height, backgroundColor: '#000' }}>
                 {mounted && item.videoId ? (
-                  <ReelVideo uri={api.mediaUrl(item.videoId)} coverUri={cover} active={active && focused} muted={muted} onProgress={setProgress} />
+                  <ReelVideo uri={api.mediaUrl(item.videoId)} coverUri={cover} active={active && focused} muted={muted} onProgress={setProgress} fit="contain" />
                 ) : cover ? (
-                  <Image source={{ uri: cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  <>
+                    <ReelBackdrop uri={cover} />
+                    <Image source={{ uri: cover }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+                  </>
                 ) : null}
 
                 {/* Touching the video turns the sound on or off. */}
