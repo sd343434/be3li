@@ -14,6 +14,7 @@ const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/orders', label: 'admin.orders', icon: 'bag' },
   { href: '/deliveries', label: 'admin.deliveries', icon: 'truck' },
   { href: '/couriers', label: 'admin.couriers', icon: 'helmet' },
+  { href: '/companies', label: 'admin.companies', icon: 'users' },
   { href: '/listings', label: 'admin.listings', icon: 'tag' },
   { href: '/topups', label: 'admin.topups', icon: 'plus' },
   { href: '/banners', label: 'admin.banners', icon: 'globe' },
@@ -23,6 +24,7 @@ const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/categories', label: 'admin.categories', icon: 'folder' },
   { href: '/settings', label: 'admin.settings', icon: 'gear' },
 ];
+const COMPANY_NAV: typeof NAV = [{ href: '/company', label: 'company.title', icon: 'truck' }];
 
 /**
  * Frame for every admin page: icon rail, top bar, and the page itself.
@@ -30,15 +32,18 @@ const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
  * Signed-out visitors are sent to the login page.
  */
 export function AdminShell({ children, aside, bare = false }: { children: ReactNode; aside?: ReactNode; bare?: boolean }) {
-  const { status, signOut } = useAuth();
+  const { status, signOut, user } = useAuth();
   const { t, locale, setLocale } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState('');
 
+  // A delivery company's dispatcher sees the company pages and nothing else.
+  const dispatcher = user?.role === 'dispatcher';
   useEffect(() => {
     if (status === 'signedOut') router.replace('/login');
-  }, [status, router]);
+    else if (status === 'signedIn' && dispatcher && !pathname.startsWith('/company')) router.replace('/company');
+  }, [status, router, dispatcher, pathname]);
 
   if (status !== 'signedIn') {
     return <p className="adm-loading muted">{t('common.loading')}</p>;
@@ -58,7 +63,7 @@ export function AdminShell({ children, aside, bare = false }: { children: ReactN
           <Be3liMark size={24} />
         </Link>
         <nav className="adm-rail-nav" aria-label={t('brand.admin')}>
-          {NAV.map((item) => (
+          {(dispatcher ? COMPANY_NAV : NAV).map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -88,7 +93,7 @@ export function AdminShell({ children, aside, bare = false }: { children: ReactN
       </aside>
 
       <div className={`adm-body${aside ? ' has-aside' : ''}`}>
-        <header className="adm-top">
+        <header className="adm-top" style={dispatcher ? { display: 'none' } : undefined}>
           <Link href="/categories" className="adm-pill-dark">
             <Icon name="plus" size={18} />
             {t('dash.addCategory')}

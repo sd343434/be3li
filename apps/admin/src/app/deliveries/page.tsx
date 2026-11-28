@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClientError, errorKey, formatPrice, type AdminCourier, type DeliveryStatus, type DeliveryTask, type MessageKey } from '@be3li/shared';
+import { ApiClientError, errorKey, formatPrice, type AdminCourier, type DeliveryCompanyDto, type DeliveryStatus, type DeliveryTask, type MessageKey } from '@be3li/shared';
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
@@ -14,13 +14,15 @@ export default function DeliveriesPage() {
   const [filter, setFilter] = useState<'open' | ''>('open');
   const [tasks, setTasks] = useState<DeliveryTask[] | null>(null);
   const [couriers, setCouriers] = useState<AdminCourier[]>([]);
+  const [companies, setCompanies] = useState<DeliveryCompanyDto[]>([]);
   const [choice, setChoice] = useState<Record<string, string>>({});
   const [currency, setCurrency] = useState<string | null>(null);
   const [error, setError] = useState<MessageKey | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [list, people] = await Promise.all([api.admin.listDeliveries(filter || undefined), api.admin.listCouriers()]);
+      const [list, people, firms] = await Promise.all([api.admin.listDeliveries(filter || undefined), api.admin.listCouriers(), api.admin.listCompanies()]);
+      setCompanies(firms);
       setTasks(list);
       setCouriers(people.filter((c) => c.isActive));
     } catch (e) {
@@ -41,7 +43,9 @@ export default function DeliveriesPage() {
     const courierId = choice[task.id];
     if (!courierId) return;
     try {
-      await api.admin.assignDelivery(task.id, courierId);
+      // The choice is either one courier or a whole delivery company.
+      if (courierId.startsWith('company:')) await api.admin.assignDeliveryToCompany(task.id, courierId.slice(8));
+      else await api.admin.assignDelivery(task.id, courierId);
       setError(null);
     } catch (e) {
       setError(e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
@@ -97,18 +101,26 @@ export default function DeliveriesPage() {
                 </td>
                 <td><span className={`badge ${BADGE[task.status] ?? 'badge-delivery'}`}>{t(`courier.taskStatus.${task.status}`)}</span></td>
                 <td>
+                  {task.company ? <span className="badge badge-delivery" style={{ display: 'inline-block', marginBottom: 4 }}>{t('admin.withCompany', { name: task.company.name })}</span> : null}
                   {task.courier ? (
-                    <span>{task.courier.name} <span className="ltr muted">{task.courier.phone}</span></span>
+                    <span style={{ display: 'block' }}>{task.courier.name} <span className="ltr muted">{task.courier.phone}</span></span>
                   ) : null}
                   {task.status === 'unassigned' || task.status === 'offered' ? (
                     <span className="row" style={{ marginTop: task.courier ? 6 : 0 }}>
                       <select className="input" style={{ minHeight: 44, minWidth: 180 }} aria-label={t('admin.chooseCourier')} value={choice[task.id] ?? ''} onChange={(e) => setChoice({ ...choice, [task.id]: e.target.value })}>
                         <option value="">{t('admin.chooseCourier')}</option>
-                        {couriers.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} — {t(c.isAvailable ? 'admin.onShift' : 'admin.offShift')}
-                          </option>
-                        ))}
+                        {companies.length > 0 ? (
+                          <optgroup label={t('admin.companies')}>
+                            {companies.filter((c) => c.isActive).map((c) => <option key={c.id} value={`company:${c.id}`}>{c.name}</option>)}
+                          </optgroup>
+                        ) : null}
+                        <optgroup label={t('admin.couriers')}>
+                          {couriers.filter((c) => c.isActive).map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}{c.companyName ? ` (${c.companyName})` : ''} — {t(c.isAvailable ? 'admin.onShift' : 'admin.offShift')}
+                            </option>
+                          ))}
+                        </optgroup>
                       </select>
                       <button type="button" className="btn btn-small btn-ink" disabled={!choice[task.id]} onClick={() => assign(task)}>
                         {t('admin.assign')}
