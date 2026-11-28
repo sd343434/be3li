@@ -21,6 +21,7 @@ type FullOrder = DbOrder & {
   buyer: User;
   seller: User;
   reviews: { authorId: string }[];
+  shipment: { stage: string | null; warehouseAt: Date | null } | null;
   items: (OrderItem & { listing: { media: { uploadId: string }[] } })[];
 };
 
@@ -29,6 +30,7 @@ const orderInclude = {
   buyer: true,
   seller: true,
   reviews: { select: { authorId: true } },
+  shipment: { select: { stage: true, warehouseAt: true } },
   items: { include: { listing: { select: { media: { orderBy: { order: 'asc' as const }, take: 1, select: { uploadId: true } } } } } },
 };
 
@@ -752,6 +754,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       deliverySpeed: o.deliverySpeed === 'same_day' ? 'same_day' : 'next_day',
       depositDueAt: o.depositDueAt.toISOString(),
       events: o.events.map((e) => ({ status: e.status, note: e.note, createdAt: e.createdAt.toISOString() })),
+      warehouse: o.shipment?.stage ? { at: o.shipment.warehouseAt?.toISOString() ?? null } : null,
       createdAt: o.createdAt.toISOString(),
       // What the platform keeps and what the seller gets is not the buyer's business.
       reviewed: o.reviews.some((r) => r.authorId === viewer.id),

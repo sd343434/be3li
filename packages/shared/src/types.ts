@@ -516,6 +516,8 @@ export interface Order extends OrderAmounts {
   /** While awaiting the deposit: when the order will be cancelled if unpaid. */
   depositDueAt: string;
   events: { status: OrderStatus; note: string | null; createdAt: string }[];
+  /** Set when a delivery company moves the order through its warehouse; `at` once the goods are there. */
+  warehouse: { at: string | null } | null;
   createdAt: string;
   /** The viewer already rated the other side of this order. */
   reviewed: boolean;

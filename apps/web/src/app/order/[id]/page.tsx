@@ -67,7 +67,7 @@ export default function OrderPage() {
       <>
         <h1>{t('orders.number', { number: order.number })}</h1>
         <div className="row" style={{ flexWrap: 'wrap' }}>
-          <span className="badge badge-muted" data-testid="order-status">{t(orderStatusKey(order.status))}</span>
+          <span className="badge badge-muted" data-testid="order-status">{order.status === 'picked_up' && order.warehouse?.at ? t('order.atWarehouse') : t(orderStatusKey(order.status))}</span>
           <span className="muted">{order.seller.businessName}</span>
         </div>
         {order.items.map((item) => (
@@ -88,14 +88,17 @@ export default function OrderPage() {
           <div className="card stack" data-testid="timeline" style={{ gap: 'var(--space-sm)' }}>
             <strong>{t('orders.tracking')}</strong>
             <ol className="steps">
-              {steps.map((step, index) => {
-                const when = order.events.find((e) => e.status === step)?.createdAt;
-                return (
-                  <li key={step} className={index <= reached ? 'is-done' : ''}>
-                    <span>{t(orderStatusKey(step))}</span>
+              {steps.flatMap((step, index) => {
+                const row = (key: string, label: string, done: boolean, when?: string | null) => (
+                  <li key={key} data-testid={`step-${key}`} className={done ? 'is-done' : ''}>
+                    <span>{label}</span>
                     {when ? <span className="hint">{time.format(new Date(when))}</span> : null}
                   </li>
                 );
+                const rows = [row(step, t(orderStatusKey(step)), index <= reached, order.events.find((e) => e.status === step)?.createdAt)];
+                // A delivery company's warehouse sits between the seller and the way to the buyer.
+                if (step === 'picked_up' && order.warehouse) rows.push(row('warehouse', t('order.atWarehouse'), !!order.warehouse.at, order.warehouse.at));
+                return rows;
               })}
             </ol>
           </div>

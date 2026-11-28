@@ -85,7 +85,7 @@ export default function OrderScreen() {
   return (
     <ListScreen title={t('orders.number', { number: order.number })} loading={false} empty={null}>
       <View style={{ gap: space.sm }}>
-        <Badge label={t(orderStatusKey(order.status))} tone={statusTone(order.status)} />
+        <Badge label={order.status === 'picked_up' && order.warehouse?.at ? t('order.atWarehouse') : t(orderStatusKey(order.status))} tone={statusTone(order.status)} />
         <AppText variant="muted">{isSeller ? `${t('orders.buyer')}: ${order.buyer.name ?? ''} ⁦${order.buyer.phone}⁩` : order.seller.businessName}</AppText>
       </View>
 
@@ -108,20 +108,22 @@ export default function OrderScreen() {
       ) : (
         <View testID="timeline" style={{ padding: space.lg, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, gap: space.md }}>
           <AppText variant="label" style={{ fontSize: 15 }}>{t('orders.tracking')}</AppText>
-          {steps.map((step, index) => {
-            const done = index <= reached;
-            const when = at(step);
-            return (
-              <View key={step} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          {steps.flatMap((step, index) => {
+            const row = (key: string, label: string, done: boolean, when?: string | null) => (
+              <View key={key} testID={`step-${key}`} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
                 <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: done ? colors.brand : colors.border }}>
                   {done ? <Icon name="check" size={14} color={colors.ink} /> : null}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <AppText style={{ fontFamily: done ? fonts.button : fonts.text, fontSize: 15, color: done ? colors.ink : colors.mutedSoft }}>{t(orderStatusKey(step))}</AppText>
+                  <AppText style={{ fontFamily: done ? fonts.button : fonts.text, fontSize: 15, color: done ? colors.ink : colors.mutedSoft }}>{label}</AppText>
                   {when ? <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{time.format(new Date(when))}</AppText> : null}
                 </View>
               </View>
             );
+            const rows = [row(step, t(orderStatusKey(step)), index <= reached, at(step))];
+            // A delivery company's warehouse sits between the seller and the way to the buyer.
+            if (step === 'picked_up' && order.warehouse) rows.push(row('warehouse', t('order.atWarehouse'), !!order.warehouse.at, order.warehouse.at));
+            return rows;
           })}
         </View>
       )}

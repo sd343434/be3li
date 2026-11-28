@@ -167,6 +167,9 @@ describe('Delivery companies', () => {
       await as(fetcher.actor)('accept').expect(200);
       await as(fetcher.actor)('picked-up').expect(200);
       expect(await orderStatus(orderId)).toBe('picked_up');
+      // The buyer's tracking knows a warehouse stop is coming, and when it happened.
+      const tracking = async () => (await t.http().get(`/orders/${orderId}`).set(buyer.auth).expect(200)).body.warehouse;
+      expect(await tracking()).toEqual({ at: null });
       // …they do not go on to the buyer.
       expect((await as(fetcher.actor)('out-for-delivery')).body.code).toBe('delivery_state_invalid');
       // A delivery driver cannot be assigned before the goods are in.
@@ -176,6 +179,7 @@ describe('Delivery companies', () => {
       await t.http().post(`/company/deliveries/${taskId}/receive`).set(buyer.auth).expect(403);
       const received = (await t.http().post(`/company/deliveries/${taskId}/receive`).set(dispatcher.auth).expect(200)).body;
       expect(received).toMatchObject({ status: 'at_warehouse', stage: 'delivery', courier: null });
+      expect((await tracking()).at).toEqual(expect.any(String));
       expect(await home(fetcher.actor)).toHaveLength(0);
       expect((await t.http().get(`/orders/${orderId}/delivery`).set(buyer.auth).expect(200)).body).toMatchObject({ status: 'at_warehouse', courier: null });
       expect(await t.prisma.notification.count({ where: { userId: buyer.id, type: 'order_at_warehouse' } })).toBe(1);
