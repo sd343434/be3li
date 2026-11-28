@@ -1,0 +1,87 @@
+# تشغيل بيعلي على خادم واحد (VPS): قاعدة البيانات، الخادم، الموقع، لوحة الإدارة، و Caddy قدّامهم بشهادات HTTPS تلقائية.
+# القيم بتيجي من deploy/.env (بينشئه install.sh). التشغيل: docker compose up -d --build
+name: be3li
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: be3li
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: be3li
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U be3li -d be3li"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ..
+      target: api
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgresql://be3li:${POSTGRES_PASSWORD}@db:5432/be3li
+      JWT_SECRET: ${JWT_SECRET:?}
+      OTP_PEPPER: ${OTP_PEPPER:?}
+      ADMIN_PHONES: ${ADMIN_PHONES:?}
+      DEFAULT_PHONE_REGION: JO
+      TRUST_PROXY: "true"
+      CORS_ORIGINS: https://${DOMAIN},https://www.${DOMAIN},https://admin.${DOMAIN}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  web:
+    build:
+      context: ..
+      target: web
+      args:
+        NEXT_PUBLIC_API_URL: https://api.${DOMAIN}
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      # صفحات الموقع بتقرأ من الخادم مباشرة داخل الشبكة.
+      API_URL: http://api:4000
+
+  admin:
+    build:
+      context: ..
+      target: admin
+      args:
+        NEXT_PUBLIC_API_URL: https://api.${DOMAIN}
+    restart: unless-stopped
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web, admin, api]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

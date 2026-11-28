@@ -342,6 +342,9 @@ importers:
       '@be3li/ui':
         specifier: workspace:*
         version: link:../ui
+      expo-notifications:
+        specifier: '*'
+        version: 58.1.10(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
       expo-secure-store:
         specifier: '*'
         version: 58.0.3(expo@58.1.0)

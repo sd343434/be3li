@@ -1,0 +1,19 @@
+# Caddy بيطلّع شهادات HTTPS لحاله أول ما الدومينات تأشّر على الخادم.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy web:3000
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+admin.{$DOMAIN} {
+	encode gzip
+	reverse_proxy admin:3001
+}
+
+api.{$DOMAIN} {
+	encode gzip
+	reverse_proxy api:4000
+}

@@ -8,4 +8,6 @@ coverage
 .env.local
 *.tsbuildinfo
 next-env.d.ts
-storage
+/apps/api/storage
+deploy/.env
+deploy/backups
