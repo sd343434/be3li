@@ -1,5 +1,7 @@
 import type {
   AdminBanner,
+  DeliveryCompanyDto,
+  DeliveryCompanyInput,
   AdminTopUpRequest,
   TopUpRequest,
   AdminChat,
@@ -388,6 +390,15 @@ export function createApiClient(options: ApiClientOptions) {
       },
     },
 
+    /** A delivery company's dispatcher: the company's tasks and drivers. */
+    company: {
+      get: () => authed<DeliveryCompanyDto>('/company'),
+      deliveries: (status: DeliveryStatus | 'open' = 'open') => authed<DeliveryTask[]>(`/company/deliveries?status=${status}`),
+      couriers: () => authed<AdminCourier[]>('/company/couriers'),
+      addCourier: (input: CourierInput) => post<AdminCourier>('/company/couriers', input),
+      assign: (deliveryId: string, courierId: string) => post<DeliveryTask>(`/company/deliveries/${deliveryId}/assign`, { courierId }),
+    },
+
     /** The courier app. */
     courier: {
       home: () => authed<CourierHome>('/courier/home'),
@@ -445,6 +456,13 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      listCompanies: () => authed<DeliveryCompanyDto[]>('/admin/delivery-companies'),
+      /** The answer carries the API key once, for a company on its own system. */
+      createCompany: (input: DeliveryCompanyInput) => post<DeliveryCompanyDto & { apiKey?: string }>('/admin/delivery-companies', input),
+      updateCompany: (id: string, input: Partial<DeliveryCompanyInput> & { isActive?: boolean }) => patch<DeliveryCompanyDto>(`/admin/delivery-companies/${id}`, input),
+      rotateCompanyKey: (id: string) => post<{ apiKey: string }>(`/admin/delivery-companies/${id}/api-key`),
+      settleCompany: (id: string) => post<DeliveryCompanyDto>(`/admin/delivery-companies/${id}/settle`),
+      assignDeliveryToCompany: (deliveryId: string, companyId: string) => post<DeliveryTask>(`/admin/deliveries/${deliveryId}/assign-company`, { companyId }),
       listTopUpRequests: (status: 'pending' | 'approved' | 'rejected' = 'pending') => authed<AdminTopUpRequest[]>(`/admin/topup-requests?status=${status}`),
       /** Confirms the transfer and credits the wallet; pass the amount that actually arrived if it differs. */
       approveTopUp: (id: string, amount?: number) => post<void>(`/admin/topup-requests/${id}/approve`, { amount }),

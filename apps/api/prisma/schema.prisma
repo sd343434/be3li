@@ -21,6 +21,8 @@ enum Role {
   seller
   admin
   courier
+  /// The person at a delivery company who hands tasks to its drivers.
+  dispatcher
 }
 
 enum SellerStatus {
@@ -75,6 +77,9 @@ model User {
   reviewsReceived      Review[]            @relation("ReviewSubject")
   reports              Report[]
   topUpRequests        TopUpRequest[]
+  /// For a dispatcher: the delivery company they work for.
+  dispatchCompanyId    String?             @map("dispatch_company_id") @db.Uuid
+  dispatchCompany      DeliveryCompany?    @relation("CompanyDispatchers", fields: [dispatchCompanyId], references: [id], onDelete: SetNull)
   deliveries           Delivery[]
 
   @@map("users")
@@ -465,18 +470,21 @@ model OrderEvent {
 
 // المندوب: مستقل أو تابع لشركة توصيل. الحساب بتنشئه وبتفعّله الإدارة بعد التحقق (هوية + رخصة مركبة).
 model CourierProfile {
-  userId            String    @id @map("user_id") @db.Uuid
-  companyName       String?   @map("company_name")
-  vehicleType       String    @map("vehicle_type")
-  vehiclePlate      String    @map("vehicle_plate")
-  idDocumentId      String    @map("id_document_id") @db.Uuid
-  licenseDocumentId String    @map("license_document_id") @db.Uuid
+  userId            String           @id @map("user_id") @db.Uuid
+  companyName       String?          @map("company_name")
+  /// Set for a driver who works for a contracted delivery company.
+  companyId         String?          @map("company_id") @db.Uuid
+  company           DeliveryCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  vehicleType       String           @map("vehicle_type")
+  vehiclePlate      String           @map("vehicle_plate")
+  idDocumentId      String           @map("id_document_id") @db.Uuid
+  licenseDocumentId String           @map("license_document_id") @db.Uuid
   // «متاح / غير متاح»: الموقع بيتحدّث أثناء الدوام فقط.
-  isAvailable       Boolean   @default(false) @map("is_available")
-  lastLat           Float?    @map("last_lat")
-  lastLng           Float?    @map("last_lng")
-  lastLocationAt    DateTime? @map("last_location_at")
-  createdAt         DateTime  @default(now()) @map("created_at")
+  isAvailable       Boolean          @default(false) @map("is_available")
+  lastLat           Float?           @map("last_lat")
+  lastLng           Float?           @map("last_lng")
+  lastLocationAt    DateTime?        @map("last_location_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -495,31 +503,38 @@ enum DeliveryStatus {
 
 // مهمة توصيل لطلب واحد.
 model Delivery {
-  id             String         @id @default(uuid()) @db.Uuid
-  orderId        String         @unique @map("order_id") @db.Uuid
-  courierId      String?        @map("courier_id") @db.Uuid
-  status         DeliveryStatus @default(unassigned)
+  id                  String         @id @default(uuid()) @db.Uuid
+  orderId             String         @unique @map("order_id") @db.Uuid
+  courierId           String?        @map("courier_id") @db.Uuid
+  /// The delivery company this task was handed to, if any.
+  companyId           String?        @map("company_id") @db.Uuid
+  /// For a company on its own system: the driver it told us about.
+  externalDriverName  String?        @map("external_driver_name")
+  externalDriverPhone String?        @map("external_driver_phone")
+  status              DeliveryStatus @default(unassigned)
   // مهمة توصيل فوري: بتنعرض على كل المندوبين المتاحين، وأول واحد بيقبلها بياخدها.
-  broadcast      Boolean        @default(false)
+  broadcast           Boolean        @default(false)
   // المندوبون اللي رفضوا المهمة، عشان ما تنعرض عليهم مرة ثانية.
-  rejectedBy     String[]       @default([]) @map("rejected_by") @db.Uuid
-  fee            Decimal        @db.Decimal(14, 3)
+  rejectedBy          String[]       @default([]) @map("rejected_by") @db.Uuid
+  fee                 Decimal        @db.Decimal(14, 3)
   // حصة المندوب من رسوم التوصيل.
-  courierEarning Decimal        @map("courier_earning") @db.Decimal(14, 3)
+  courierEarning      Decimal        @map("courier_earning") @db.Decimal(14, 3)
   // رمز بيعطيه المشتري للمندوب عند الباب.
-  confirmCode    String         @map("confirm_code")
-  proofUploadId  String?        @map("proof_upload_id") @db.Uuid
+  confirmCode         String         @map("confirm_code")
+  proofUploadId       String?        @map("proof_upload_id") @db.Uuid
   // الكاش اللي حصّله المندوب عند التسليم، ومتى سلّمه للمنصة.
-  cashCollected  Decimal        @default(0) @map("cash_collected") @db.Decimal(14, 3)
-  settledAt      DateTime?      @map("settled_at")
-  deliveredAt    DateTime?      @map("delivered_at")
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
+  cashCollected       Decimal        @default(0) @map("cash_collected") @db.Decimal(14, 3)
+  settledAt           DateTime?      @map("settled_at")
+  deliveredAt         DateTime?      @map("delivered_at")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
 
-  order   Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  courier User? @relation(fields: [courierId], references: [id], onDelete: SetNull)
+  order   Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier User?            @relation(fields: [courierId], references: [id], onDelete: SetNull)
+  company DeliveryCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   @@index([courierId, status])
+  @@index([companyId, status])
   @@index([status])
   @@map("deliveries")
 }
@@ -795,4 +810,30 @@ model TopUpRequest {
   @@index([status, createdAt])
   @@index([userId, createdAt])
   @@map("topup_requests")
+}
+
+/// A contracted delivery company. Its drivers either use the be3li courier app
+/// (mode `app`, tasks handed out by the company's dispatcher) or the company
+/// runs its own system and talks to be3li over the partner API (mode `api`).
+model DeliveryCompany {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  contactPhone  String   @map("contact_phone")
+  /// app | api
+  mode          String   @default("app")
+  /// Governorates it covers; with `autoAssign`, orders picked up there go to it by themselves.
+  governorates  String[] @default([])
+  autoAssign    Boolean  @default(false) @map("auto_assign")
+  isActive      Boolean  @default(true) @map("is_active")
+  /// Partner API (mode api): only the key's hash is kept.
+  apiKeyHash    String?  @unique @map("api_key_hash")
+  webhookUrl    String?  @map("webhook_url")
+  webhookSecret String?  @map("webhook_secret")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  dispatchers User[]           @relation("CompanyDispatchers")
+  couriers    CourierProfile[]
+  deliveries  Delivery[]
+
+  @@map("delivery_companies")
 }

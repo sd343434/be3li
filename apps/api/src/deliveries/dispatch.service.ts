@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { createHmac } from 'node:crypto';
 import type { Delivery } from '@prisma/client';
 import { ApiError } from '../common/api-error';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -47,6 +48,15 @@ export class DispatchService implements DeliveryProvider {
       return;
     }
 
+    // A task already with a delivery company waits for that company's dispatcher (or its own system).
+    if (delivery.companyId) return;
+    // A company that covers the seller's governorate, and takes its orders automatically, gets it.
+    const seller = await this.prisma.sellerApplication.findFirst({ where: { userId: delivery.order.sellerId, status: 'approved' }, orderBy: { createdAt: 'desc' } });
+    const company = seller?.governorate
+      ? await this.prisma.deliveryCompany.findFirst({ where: { isActive: true, autoAssign: true, governorates: { has: seller.governorate } }, orderBy: { createdAt: 'asc' } })
+      : null;
+    if (company) return this.handToCompany(delivery.id, company.id);
+
     const { autoAssign } = await this.settings.all();
     if (!autoAssign) return; // stays unassigned until the admin team assigns it
     const pickup = delivery.order.pickup as { lat?: number; lng?: number };
@@ -59,6 +69,8 @@ export class DispatchService implements DeliveryProvider {
         lastLat: { not: null },
         lastLng: { not: null },
         userId: { notIn: delivery.rejectedBy },
+        // Company drivers take their company's tasks only.
+        companyId: null,
         user: { role: 'courier', isActive: true },
       },
     });
@@ -87,5 +99,39 @@ export class DispatchService implements DeliveryProvider {
       const order = await tx.order.findUniqueOrThrow({ where: { id: delivery.orderId } });
       await this.notifications.notify(courierId, 'delivery_offered', { number: order.number, orderId: order.id }, tx);
     });
+  }
+
+  /**
+   * Hands a task to a delivery company. Its dispatcher then gives it to one of
+   * its drivers; a company on its own system is told through its webhook (and
+   * can always ask the partner API).
+   */
+  async handToCompany(deliveryId: string, companyId: string): Promise<void> {
+    const company = await this.prisma.deliveryCompany.findFirst({ where: { id: companyId, isActive: true }, include: { dispatchers: true } });
+    if (!company) throw new ApiError(400, 'company_invalid', 'Choose an active delivery company');
+    const order = await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.delivery.updateMany({
+        where: { id: deliveryId, status: { in: ['unassigned', 'offered'] } },
+        data: { status: 'unassigned', companyId, courierId: null, broadcast: false, externalDriverName: null, externalDriverPhone: null },
+      });
+      if (moved.count === 0) throw new ApiError(409, 'delivery_state_invalid', 'This task is already with a courier');
+      const delivery = await tx.delivery.findUniqueOrThrow({ where: { id: deliveryId }, include: { order: true } });
+      for (const dispatcher of company.dispatchers) {
+        await this.notifications.notify(dispatcher.id, 'delivery_offered', { number: delivery.order.number, orderId: delivery.orderId }, tx);
+      }
+      return delivery.order;
+    });
+    if (company.mode === 'api' && company.webhookUrl) void this.pushWebhook(company, { event: 'delivery.assigned', deliveryId, orderNumber: order.number });
+  }
+
+  /** Tells a partner's system something happened. Signed, short-lived, and never allowed to break our own flow. */
+  private async pushWebhook(company: { webhookUrl: string | null; webhookSecret: string | null; name: string }, payload: object): Promise<void> {
+    try {
+      const body = JSON.stringify(payload);
+      const signature = createHmac('sha256', company.webhookSecret ?? '').update(body).digest('hex');
+      await fetch(company.webhookUrl!, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Be3li-Signature': signature }, body, signal: AbortSignal.timeout(5000) });
+    } catch (e) {
+      this.logger.warn(`Webhook to ${company.name} failed: ${e}`);
+    }
   }
 }

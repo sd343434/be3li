@@ -1,4 +1,4 @@
-export type Role = 'buyer' | 'seller' | 'admin' | 'courier';
+export type Role = 'buyer' | 'seller' | 'admin' | 'courier' | 'dispatcher';
 export type SellerStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'suspended';
 export type Locale = 'ar' | 'en';
 
@@ -87,6 +87,7 @@ export const API_ERROR_CODES = [
   'report_invalid',
   'banner_invalid',
   'card_unavailable',
+  'company_invalid',
   'topup_pending',
   'topup_reviewed',
   'wallet_invalid',
@@ -579,6 +580,8 @@ export interface DeliveryTask {
   cashToCollect: string;
   courierEarning: string;
   courier: { id: string; name: string | null; phone: string } | null;
+  /** The delivery company the task was handed to, if any. */
+  company: { id: string; name: string } | null;
   createdAt: string;
   deliveredAt: string | null;
 }
@@ -925,3 +928,46 @@ export interface AdminTopUpRequest extends TopUpRequest {
   userName: string;
   userPhone: string;
 }
+
+// ---------- delivery companies ----------
+
+/** `app`: drivers use the be3li courier app. `api`: the company runs its own system and uses the partner API. */
+export type DeliveryCompanyMode = 'app' | 'api';
+
+export interface DeliveryCompanyInput {
+  name: string;
+  contactPhone: string;
+  /** The phone of the company's dispatcher, who signs in to the panel. */
+  dispatcherPhone: string;
+  mode: DeliveryCompanyMode;
+  /** Governorates it covers. */
+  governorates?: string[];
+  /** Send orders picked up in those governorates to this company by themselves. */
+  autoAssign?: boolean;
+  /** Mode `api`: where be3li tells the company about a new task (https). */
+  webhookUrl?: string;
+}
+
+export interface DeliveryCompanyDto {
+  id: string;
+  name: string;
+  contactPhone: string;
+  mode: DeliveryCompanyMode;
+  governorates: string[];
+  autoAssign: boolean;
+  isActive: boolean;
+  webhookUrl: string | null;
+  hasApiKey: boolean;
+  dispatcherPhone: string | null;
+  drivers: number;
+  openTasks: number;
+  delivered: number;
+  /** Delivery fees be3li owes the company for deliveries not yet settled. */
+  earningsDue: string;
+  /** Cash its drivers collected from buyers and still hold for be3li. */
+  cashInHand: string;
+}
+
+/** What a partner's system sees of a task: the delivery itself, nothing about be3li's couriers. */
+export type PartnerDelivery = Omit<DeliveryTask, 'courier' | 'company'>;
+export type PartnerStatus = 'accepted' | 'rejected' | 'picked_up' | 'out_for_delivery' | 'delivered';

@@ -12,6 +12,7 @@ const ROLE_BADGE: Record<Role, string> = {
   seller: 'badge-brand',
   admin: 'badge-ink',
   courier: 'badge-delivery',
+  dispatcher: 'badge-delivery',
 };
 
 export default function UsersPage() {

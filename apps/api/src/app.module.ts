@@ -15,6 +15,8 @@ import { DashboardService } from './community/dashboard.service';
 import { ReportsService } from './community/reports.service';
 import { ReviewsService } from './community/reviews.service';
 import { AppConfigModule } from './config/config.module';
+import { CompaniesController } from './deliveries/companies.controller';
+import { CompaniesService } from './deliveries/companies.service';
 import { CourierController, DeliveriesController } from './deliveries/deliveries.controller';
 import { DeliveriesService } from './deliveries/deliveries.service';
 import { DispatchService } from './deliveries/dispatch.service';
@@ -61,6 +63,7 @@ import { UsersController } from './users/users.controller';
     SubscriptionsController,
     CommunityController,
     BannersController,
+    CompaniesController,
   ],
   providers: [
     SellersService,
@@ -79,6 +82,7 @@ import { UsersController } from './users/users.controller';
     ReportsService,
     DashboardService,
     BannersService,
+    CompaniesService,
     AuctionsService,
     { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
   ],

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Prisma, type CourierProfile, type Delivery, type Order, type OrderItem, type User } from '@prisma/client';
+import { Prisma, type CourierProfile, type Delivery, type DeliveryCompany, type Order, type OrderItem, type User } from '@prisma/client';
 import type {
   AdminCourier,
   Courier,
@@ -18,12 +18,13 @@ import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DispatchService } from './dispatch.service';
 
-type FullDelivery = Delivery & {
+export type FullDelivery = Delivery & {
   order: Order & { items: OrderItem[]; buyer: User; seller: User };
   courier: User | null;
+  company: DeliveryCompany | null;
 };
 
-const taskInclude = { order: { include: { items: true, buyer: true, seller: true } }, courier: true };
+export const taskInclude = { order: { include: { items: true, buyer: true, seller: true } }, courier: true, company: true };
 const OPEN: DeliveryStatus[] = ['unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery'];
 const wrongState = () => new ApiError(409, 'delivery_state_invalid', 'The task is not in a state that allows this');
 const notFound = () => new ApiError(404, 'not_found', 'Task not found');
@@ -50,7 +51,7 @@ function courierDto(user: User, profile: CourierProfile): Courier {
   };
 }
 
-function taskDto(d: FullDelivery): DeliveryTask {
+export function taskDto(d: FullDelivery): DeliveryTask {
   const pickup = d.order.pickup as { lat?: number; lng?: number; address?: string };
   const address = d.order.address as { lat: number; lng: number; city: string; details: string; phone: string };
   const place = (lat: number, lng: number, text: string, name: string, phone: string): Place => ({ lat, lng, address: text, name, phone });
@@ -68,7 +69,8 @@ function taskDto(d: FullDelivery): DeliveryTask {
     // Until the buyer pays online, the remaining amount is collected at the door.
     cashToCollect: (d.status === 'delivered' ? d.cashCollected : d.order.remainingPaidVia ? new Prisma.Decimal(0) : d.order.remainingAmount).toFixed(3),
     courierEarning: d.courierEarning.toFixed(3),
-    courier: d.courier ? { id: d.courier.id, name: d.courier.name, phone: d.courier.phone } : null,
+    courier: d.courier ? { id: d.courier.id, name: d.courier.name, phone: d.courier.phone } : d.externalDriverName ? { id: '', name: d.externalDriverName, phone: d.externalDriverPhone ?? '' } : null,
+    company: d.company ? { id: d.company.id, name: d.company.name } : null,
     createdAt: d.createdAt.toISOString(),
     deliveredAt: d.deliveredAt?.toISOString() ?? null,
   };
@@ -244,7 +246,11 @@ export class DeliveriesService {
     return {
       status: delivery.status,
       confirmCode: delivery.confirmCode,
-      courier: assigned ? { name: delivery.courier!.name, phone: delivery.courier!.phone, vehicleType: profile.vehicleType, vehiclePlate: profile.vehiclePlate } : null,
+      courier: assigned
+        ? { name: delivery.courier!.name, phone: delivery.courier!.phone, vehicleType: profile.vehicleType, vehiclePlate: profile.vehiclePlate }
+        : delivery.externalDriverName && delivery.status !== 'unassigned'
+          ? { name: delivery.externalDriverName, phone: delivery.externalDriverPhone ?? '', vehicleType: '', vehiclePlate: '' }
+          : null,
       location:
         delivery.status === 'out_for_delivery' && profile && profile.lastLat !== null && profile.lastLng !== null && profile.lastLocationAt
           ? { lat: profile.lastLat, lng: profile.lastLng, at: profile.lastLocationAt.toISOString() }
@@ -270,13 +276,13 @@ export class DeliveriesService {
     };
   }
 
-  async listCouriers(): Promise<AdminCourier[]> {
-    const users = await this.prisma.user.findMany({ where: { role: 'courier', courierProfile: { isNot: null } }, include: { courierProfile: true }, orderBy: { createdAt: 'desc' } });
+  async listCouriers(companyId?: string): Promise<AdminCourier[]> {
+    const users = await this.prisma.user.findMany({ where: { role: 'courier', courierProfile: companyId ? { companyId } : { isNot: null } }, include: { courierProfile: true }, orderBy: { createdAt: 'desc' } });
     return Promise.all(users.map((u) => this.adminCourier(u)));
   }
 
   /** Courier accounts are opened by the admin team only, after checking the ID and the vehicle licence. */
-  async createCourier(admin: User, input: CourierInput): Promise<AdminCourier> {
+  async createCourier(admin: User, input: CourierInput, company?: { id: string; name: string }): Promise<AdminCourier> {
     const phone = normalizePhone(input.phone, this.env.defaultPhoneRegion);
     if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
     if (input.idDocumentId === input.licenseDocumentId) throw new ApiError(400, 'upload_invalid', 'The two documents must be different files');
@@ -292,9 +298,12 @@ export class DeliveriesService {
         phone,
         name: input.name,
         role: 'courier',
+        // A driver added by a company's dispatcher waits for the admin team to switch the account on.
+        isActive: !company,
         courierProfile: {
           create: {
-            companyName: input.companyName?.trim() || null,
+            companyName: company?.name ?? (input.companyName?.trim() || null),
+            companyId: company?.id,
             vehicleType: input.vehicleType,
             vehiclePlate: input.vehiclePlate,
             idDocumentId: input.idDocumentId,
@@ -315,9 +324,9 @@ export class DeliveriesService {
     return this.adminCourier(user);
   }
 
-  async listDeliveries(status?: DeliveryStatus | 'open'): Promise<DeliveryTask[]> {
+  async listDeliveries(status?: DeliveryStatus | 'open', companyId?: string): Promise<DeliveryTask[]> {
     const rows = await this.prisma.delivery.findMany({
-      where: !status ? {} : status === 'open' ? { status: { in: OPEN } } : { status },
+      where: { ...(companyId ? { companyId } : {}), ...(!status ? {} : status === 'open' ? { status: { in: OPEN } } : { status }) },
       include: taskInclude,
       orderBy: { createdAt: 'desc' },
       take: 100,

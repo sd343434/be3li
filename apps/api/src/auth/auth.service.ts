@@ -75,10 +75,11 @@ export class AuthService {
 
     const allowed =
       app === 'admin'
-        ? user.role === 'admin'
+        ? // The panel also admits a delivery company's dispatcher, who sees only the company's pages.
+          user.role === 'admin' || user.role === 'dispatcher'
         : app === 'courier'
           ? user.role === 'courier'
-          : user.role !== 'courier';
+          : user.role !== 'courier' && user.role !== 'dispatcher';
     if (!allowed) throw new ApiError(403, 'wrong_app', 'This account cannot sign in from this app');
 
     return user;

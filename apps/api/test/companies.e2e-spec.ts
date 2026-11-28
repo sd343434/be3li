@@ -1,0 +1,232 @@
+import { createTestApp, type TestApp } from './helpers';
+
+const PNG = (seed: number) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, seed)]);
+type Actor = Awaited<ReturnType<TestApp['user']>>;
+const PICKUP = { lat: 31.9539, lng: 35.9106 };
+const HOME = { label: 'البيت', governorate: 'amman', city: 'عمّان', details: 'شارع المدينة المنورة، بناية 5', phone: '0790000099', lat: 32.0439, lng: 35.9106 };
+
+describe('Delivery companies', () => {
+  let t: TestApp;
+  let admin: Actor;
+  let seller: Actor;
+  let buyer: Actor;
+  let categoryId: string;
+  let addressId: string;
+  let seed = 1;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    await t.app.close();
+  });
+
+  beforeEach(async () => {
+    await t.resetDb();
+    admin = await t.user('+962790000001', 'admin');
+    seller = await t.user('+962790000170');
+    await t.prisma.user.update({ where: { id: seller.id }, data: { role: 'seller', sellerStatus: 'approved', businessName: 'متجر النور' } });
+    const sellerDoc = await t.prisma.upload.create({ data: { ownerId: seller.id, purpose: 'seller_document', storageKey: `k${seed++}`, mimeType: 'image/png', sizeBytes: 1 } });
+    await t.prisma.sellerApplication.create({ data: { userId: seller.id, businessName: 'متجر النور', contactPhone: '+962790000170', governorate: 'amman', city: 'عمّان', address: 'شارع الجامعة 12', activityType: 'عام', idDocumentId: sellerDoc.id, pickupLat: PICKUP.lat, pickupLng: PICKUP.lng, pickupAddress: 'مقابل البوابة', status: 'approved' } });
+    buyer = await t.user('+962790000171');
+    categoryId = (await t.http().post('/admin/categories').set(admin.auth).send({ slug: 'electronics', nameAr: 'إلكترونيات', nameEn: 'Electronics' }).expect(201)).body.id;
+    addressId = (await t.http().post('/addresses').set(buyer.auth).send(HOME).expect(201)).body.id;
+  });
+
+  const doc = async (who: Actor) => (await t.http().post('/uploads').set(who.auth).attach('file', PNG(seed++), 'd.png').expect(201)).body.id as string;
+  const createCompany = (over: object = {}) =>
+    t.http().post('/admin/delivery-companies').set(admin.auth).send({ name: 'السريع للتوصيل', contactPhone: '+962790000180', dispatcherPhone: '+962790000181', mode: 'app', ...over });
+  /** A company on our app, with its dispatcher signed in to the panel. */
+  const appCompany = async (over: object = {}) => {
+    const company = (await createCompany(over).expect(201)).body;
+    const dispatcher = await t.user('+962790000181', 'admin');
+    return { company, dispatcher };
+  };
+  /** A driver the dispatcher added and the admin team switched on, signed in to the courier app. */
+  const driver = async (dispatcher: Actor, phone: string) => {
+    const created = (await t.http().post('/company/couriers').set(dispatcher.auth).send({ phone, name: 'سائق الشركة', vehicleType: 'فان', vehiclePlate: '20-11111', idDocumentId: await doc(dispatcher), licenseDocumentId: await doc(dispatcher) }).expect(201)).body;
+    await t.http().patch(`/admin/users/${created.id}`).set(admin.auth).send({ isActive: true }).expect(200);
+    return { id: created.id as string, actor: await t.user(phone, 'courier') };
+  };
+  const readyOrder = async () => {
+    const imageId = (await t.http().post('/uploads').query({ purpose: 'listing_image' }).set(seller.auth).attach('file', PNG(seed++), 'p.png').expect(201)).body.id;
+    const listing = (await t.http().post('/listings').set(seller.auth).send({ categoryId, market: 'new', title: 'سماعات لاسلكية أصلية', description: 'سماعات بلوتوث جديدة مع كفالة سنة.', price: '100', city: 'عمّان', quantity: 5, imageIds: [imageId] }).expect(201)).body;
+    const order = (await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: listing.id, quantity: 1 }], addressId }).expect(201)).body[0];
+    await t.http().post(`/orders/${order.id}/pay-deposit`).set(buyer.auth).expect(200);
+    await t.http().post(`/orders/${order.id}/seller-confirm`).set(seller.auth).expect(200);
+    const task = (await t.http().get('/admin/deliveries').set(admin.auth).expect(200)).body.find((d: { orderId: string }) => d.orderId === order.id);
+    return { orderId: order.id as string, taskId: task.id as string };
+  };
+  const toCompany = (taskId: string, companyId: string) => t.http().post(`/admin/deliveries/${taskId}/assign-company`).set(admin.auth).send({ companyId });
+  const orderStatus = async (id: string) => (await t.http().get(`/orders/${id}`).set(buyer.auth).expect(200)).body.status;
+  const code = async (orderId: string) => (await t.http().get(`/orders/${orderId}/delivery`).set(buyer.auth).expect(200)).body.confirmCode as string;
+  const proof = async (who: Actor) => (await t.http().post('/uploads').query({ purpose: 'delivery_proof' }).set(who.auth).attach('file', PNG(seed++), 'proof.png').expect(201)).body.id as string;
+
+  describe('opening a company', () => {
+    it('is done by admins, and opens the dispatcher\'s account with it', async () => {
+      await t.http().post('/admin/delivery-companies').set(buyer.auth).send({ name: 'x' }).expect(403);
+      const res = await createCompany({ governorates: ['amman', 'zarqa'] });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ name: 'السريع للتوصيل', mode: 'app', governorates: ['amman', 'zarqa'], hasApiKey: false, dispatcherPhone: '+962790000181', drivers: 0 });
+      expect(res.body.apiKey).toBeUndefined();
+      // The dispatcher signs in to the panel, and to nothing else.
+      const dispatcher = await t.user('+962790000181', 'admin');
+      expect((await t.http().get('/company').set(dispatcher.auth).expect(200)).body.name).toBe('السريع للتوصيل');
+      // (A fresh code each time: the tests do not wait out the resend delay.)
+      await t.prisma.otpCode.deleteMany();
+      expect((await t.signIn('+962790000181', 'mobile')).body.code).toBe('wrong_app');
+      await t.prisma.otpCode.deleteMany();
+      expect((await t.signIn('+962790000181', 'courier')).body.code).toBe('wrong_app');
+      await t.http().get('/admin/users').set(dispatcher.auth).expect(403);
+      await t.http().get('/admin/delivery-companies').set(dispatcher.auth).expect(403);
+    });
+
+    it('refuses bad details and a dispatcher phone that already has an account', async () => {
+      expect((await createCompany({ name: 'x' })).status).toBe(400);
+      expect((await createCompany({ governorates: ['atlantis'] })).body.code).toBe('company_invalid');
+      expect((await createCompany({ mode: 'api', webhookUrl: 'http://insecure.example/hook' })).body.code).toBe('company_invalid');
+      expect((await createCompany({ dispatcherPhone: '+962790000171' })).body.code).toBe('company_invalid'); // the buyer's number
+      expect(await t.prisma.deliveryCompany.count()).toBe(0);
+    });
+  });
+
+  describe('a company on the be3li courier app', () => {
+    it('lets the dispatcher add drivers, who work only once the admin team switches them on', async () => {
+      const { dispatcher } = await appCompany();
+      const created = (await t.http().post('/company/couriers').set(dispatcher.auth).send({ phone: '+962790000190', name: 'سائق الشركة', vehicleType: 'فان', vehiclePlate: '20-11111', idDocumentId: await doc(dispatcher), licenseDocumentId: await doc(dispatcher) }).expect(201)).body;
+      expect(created).toMatchObject({ isActive: false, companyName: 'السريع للتوصيل' });
+      expect((await t.signIn('+962790000190', 'courier')).body.code).toBe('account_disabled');
+      await t.http().patch(`/admin/users/${created.id}`).set(admin.auth).send({ isActive: true }).expect(200);
+      await t.prisma.otpCode.deleteMany();
+      expect((await t.signIn('+962790000190', 'courier')).status).toBe(200);
+      expect((await t.http().get('/company/couriers').set(dispatcher.auth).expect(200)).body).toHaveLength(1);
+    });
+
+    it('carries a task from the admin team, through the dispatcher, to a driver and on to the buyer', async () => {
+      const { company, dispatcher } = await appCompany();
+      const d = await driver(dispatcher, '+962790000190');
+      const { orderId, taskId } = await readyOrder();
+
+      const handed = await toCompany(taskId, company.id);
+      expect(handed.status).toBe(200);
+      expect(handed.body).toMatchObject({ status: 'unassigned', company: { name: 'السريع للتوصيل' }, courier: null });
+      // The dispatcher sees it and gives it to a driver.
+      expect((await t.http().get('/company/deliveries').set(dispatcher.auth).expect(200)).body).toHaveLength(1);
+      await t.http().post(`/company/deliveries/${taskId}/assign`).set(dispatcher.auth).send({ courierId: d.id }).expect(200);
+
+      const act = (action: string, body: object = {}) => t.http().post(`/courier/tasks/${taskId}/${action}`).set(d.actor.auth).send(body);
+      await act('accept').expect(200);
+      await act('picked-up').expect(200);
+      await act('out-for-delivery').expect(200);
+      await act('deliver', { code: await code(orderId), proofUploadId: await proof(d.actor) }).expect(200);
+      expect(await orderStatus(orderId)).toBe('delivered');
+
+      // The company's account: one delivery, its fee owed, the cash its driver holds.
+      const mine = (await t.http().get('/company').set(dispatcher.auth).expect(200)).body;
+      expect(mine).toMatchObject({ delivered: 1, openTasks: 0, drivers: 1 });
+      expect(Number(mine.earningsDue)).toBeGreaterThan(0);
+      expect(mine.cashInHand).toBe((await t.prisma.delivery.findUniqueOrThrow({ where: { id: taskId } })).cashCollected.toFixed(3));
+      // …and per driver, as before.
+      expect((await t.http().get('/company/couriers').set(dispatcher.auth).expect(200)).body[0].cashInHand).toBe(mine.cashInHand);
+      // The admin team settles with the company as a whole.
+      const settled = (await t.http().post(`/admin/delivery-companies/${company.id}/settle`).set(admin.auth).expect(200)).body;
+      expect(settled).toMatchObject({ earningsDue: '0.000', cashInHand: '0.000', delivered: 1 });
+    });
+
+    it('keeps each company to its own tasks and its own drivers', async () => {
+      const { company, dispatcher } = await appCompany();
+      const d = await driver(dispatcher, '+962790000190');
+      const otherCompany = (await createCompany({ name: 'البرق', contactPhone: '+962790000182', dispatcherPhone: '+962790000183' }).expect(201)).body;
+      const otherDispatcher = await t.user('+962790000183', 'admin');
+      const { taskId } = await readyOrder();
+      await toCompany(taskId, company.id).expect(200);
+
+      expect((await t.http().get('/company/deliveries').set(otherDispatcher.auth).expect(200)).body).toHaveLength(0);
+      await t.http().post(`/company/deliveries/${taskId}/assign`).set(otherDispatcher.auth).send({ courierId: d.id }).expect(404);
+      // An independent courier is not one of the company's drivers.
+      await t.http().post('/admin/couriers').set(admin.auth).send({ phone: '+962790000195', name: 'مستقل', vehicleType: 'دراجة', vehiclePlate: '1-1', idDocumentId: await doc(admin), licenseDocumentId: await doc(admin) }).expect(201);
+      const independent = (await t.http().get('/admin/couriers').set(admin.auth).expect(200)).body.find((c: { phone: string }) => c.phone === '+962790000195');
+      expect((await t.http().post(`/company/deliveries/${taskId}/assign`).set(dispatcher.auth).send({ courierId: independent.id })).body.code).toBe('courier_invalid');
+      expect(otherCompany.id).not.toBe(company.id);
+      // A buyer or a courier has no business in the company pages.
+      await t.http().get('/company').set(buyer.auth).expect(403);
+      await t.http().get('/company/deliveries').set(d.actor.auth).expect(403);
+    });
+
+    it('takes the orders of its governorates by itself when set to', async () => {
+      const { company, dispatcher } = await appCompany({ governorates: ['amman'], autoAssign: true });
+      const { taskId } = await readyOrder(); // the seller is in Amman
+      const mine = (await t.http().get('/company/deliveries').set(dispatcher.auth).expect(200)).body;
+      expect(mine.map((d: { id: string }) => d.id)).toEqual([taskId]);
+      // A company covering another governorate gets nothing.
+      await t.http().patch(`/admin/delivery-companies/${company.id}`).set(admin.auth).send({ governorates: ['irbid'], autoAssign: true }).expect(200);
+      await readyOrder();
+      expect((await t.http().get('/company/deliveries').set(dispatcher.auth).expect(200)).body).toHaveLength(1);
+    });
+
+    it('stops receiving tasks once switched off', async () => {
+      const { company, dispatcher } = await appCompany();
+      await t.http().patch(`/admin/delivery-companies/${company.id}`).set(admin.auth).send({ isActive: false }).expect(200);
+      const { taskId } = await readyOrder();
+      expect((await toCompany(taskId, company.id)).body.code).toBe('company_invalid');
+      await t.http().get('/company').set(dispatcher.auth).expect(403);
+    });
+  });
+
+  describe('a company on its own system (partner API)', () => {
+    const apiCompany = async () => (await createCompany({ mode: 'api', name: 'أرامكس', dispatcherPhone: '+962790000185' }).expect(201)).body;
+    const partner = (key: string) => ({ 'X-Api-Key': key });
+
+    it('gets a key once, and only that key opens its tasks', async () => {
+      const company = await apiCompany();
+      expect(company.apiKey).toMatch(/^be3li_[0-9a-f]{48}$/);
+      expect(company.hasApiKey).toBe(true);
+      // The key itself is not kept, and is never shown again.
+      expect(JSON.stringify((await t.http().get('/admin/delivery-companies').set(admin.auth).expect(200)).body)).not.toContain(company.apiKey);
+      expect((await t.prisma.deliveryCompany.findUniqueOrThrow({ where: { id: company.id } })).apiKeyHash).not.toContain(company.apiKey);
+      await t.http().get('/partner/deliveries').expect(401);
+      await t.http().get('/partner/deliveries').set(partner('be3li_wrong')).expect(401);
+      await t.http().get('/partner/deliveries').set(partner(company.apiKey)).expect(200);
+      // A new key replaces the old one.
+      const rotated = (await t.http().post(`/admin/delivery-companies/${company.id}/api-key`).set(admin.auth).expect(200)).body.apiKey;
+      await t.http().get('/partner/deliveries').set(partner(company.apiKey)).expect(401);
+      await t.http().get('/partner/deliveries').set(partner(rotated)).expect(200);
+    });
+
+    it('moves a task step by step, and needs the buyer\'s code to deliver', async () => {
+      const company = await apiCompany();
+      const { orderId, taskId } = await readyOrder();
+      await toCompany(taskId, company.id).expect(200);
+      const key = partner(company.apiKey);
+      const list = (await t.http().get('/partner/deliveries').set(key).expect(200)).body;
+      expect(list).toEqual([expect.objectContaining({ id: taskId, status: 'unassigned', pickup: expect.objectContaining({ name: 'متجر النور' }) })]);
+      expect(list[0].courier).toBeUndefined();
+
+      const step = (status: string, body: object = {}) => t.http().post(`/partner/deliveries/${taskId}/status`).set(key).send({ status, ...body });
+      expect((await step('picked_up')).body.code).toBe('delivery_state_invalid'); // not accepted yet
+      await step('accepted', { driverName: 'أحمد', driverPhone: '+962790000199' }).expect(200);
+      await step('picked_up').expect(200);
+      expect(await orderStatus(orderId)).toBe('picked_up');
+      await step('out_for_delivery').expect(200);
+      // The buyer sees the partner's driver.
+      expect((await t.http().get(`/orders/${orderId}/delivery`).set(buyer.auth).expect(200)).body.courier).toMatchObject({ name: 'أحمد', phone: '+962790000199' });
+      expect((await step('delivered', { code: '0000' })).body.code).toBe('delivery_code_invalid');
+      expect((await step('delivered')).body.code).toBe('delivery_code_invalid');
+      await step('delivered', { code: await code(orderId) }).expect(200);
+      expect(await orderStatus(orderId)).toBe('delivered');
+      expect((await t.http().get('/admin/delivery-companies').set(admin.auth).expect(200)).body[0]).toMatchObject({ delivered: 1 });
+    });
+
+    it('can send a task back, and cannot touch another company\'s task', async () => {
+      const company = await apiCompany();
+      const other = (await createCompany({ mode: 'api', name: 'ناقل', contactPhone: '+962790000186', dispatcherPhone: '+962790000187' }).expect(201)).body;
+      const { taskId } = await readyOrder();
+      await toCompany(taskId, company.id).expect(200);
+      await t.http().post(`/partner/deliveries/${taskId}/status`).set(partner(other.apiKey)).send({ status: 'accepted' }).expect(404);
+      await t.http().post(`/partner/deliveries/${taskId}/status`).set(partner(company.apiKey)).send({ status: 'rejected' }).expect(200);
+      const back = (await t.http().get('/admin/deliveries').set(admin.auth).expect(200)).body.find((d: { id: string }) => d.id === taskId);
+      expect(back).toMatchObject({ status: 'unassigned', company: null });
+      expect((await t.http().get('/partner/deliveries').set(partner(company.apiKey)).expect(200)).body).toHaveLength(0);
+    });
+  });
+});
