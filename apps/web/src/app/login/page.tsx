@@ -12,7 +12,10 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (status === 'signedIn') router.replace('/account');
+    if (status !== 'signedIn') return;
+    // Back to where the visitor was going — only ever a path on this site.
+    const next = new URLSearchParams(window.location.search).get('next');
+    router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
   }, [status, router]);
 
   return (
