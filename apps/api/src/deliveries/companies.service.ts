@@ -36,14 +36,14 @@ export class CompaniesService {
 
   private async dto(c: DeliveryCompany): Promise<DeliveryCompanyDto> {
     const delivered = { companyId: c.id, status: 'delivered' as const };
-    const [drivers, open, done, due, cash, dispatcher] = await Promise.all([
+    const [drivers, open, done, due, cash, dispatchers] = await Promise.all([
       this.prisma.courierProfile.count({ where: { companyId: c.id } }),
       this.prisma.delivery.count({ where: { companyId: c.id, status: { in: ['unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery'] } } }),
       this.prisma.delivery.count({ where: delivered }),
       // What be3li owes the company for deliveries not yet settled, and the cash its drivers hold for be3li.
       this.prisma.delivery.aggregate({ where: { ...delivered, settledAt: null }, _sum: { courierEarning: true } }),
       this.prisma.delivery.aggregate({ where: { ...delivered, settledAt: null }, _sum: { cashCollected: true } }),
-      this.prisma.user.findFirst({ where: { dispatchCompanyId: c.id, role: 'dispatcher' }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.user.findMany({ where: { dispatchCompanyId: c.id, role: 'dispatcher' }, orderBy: { createdAt: 'asc' } }),
     ]);
     return {
       id: c.id,
@@ -56,7 +56,8 @@ export class CompaniesService {
       isActive: c.isActive,
       webhookUrl: c.webhookUrl,
       hasApiKey: !!c.apiKeyHash,
-      dispatcherPhone: dispatcher?.phone ?? null,
+      dispatcherPhone: dispatchers[0]?.phone ?? null,
+      dispatchers: dispatchers.map((d) => ({ id: d.id, name: d.name, phone: d.phone })),
       drivers,
       openTasks: open,
       delivered: done,
@@ -124,6 +125,43 @@ export class CompaniesService {
       contactPhone = phone;
     }
     return this.dto(await this.prisma.deliveryCompany.update({ where: { id }, data: { ...data, contactPhone, mode: current.mode, isActive: input.isActive ?? current.isActive } }));
+  }
+
+  /**
+   * Gives one more person at the company an account for the panel. Changing
+   * the dispatcher's number is this, followed by removing the old one.
+   */
+  async addDispatcher(id: string, input: { phone: string; name?: string }): Promise<DeliveryCompanyDto> {
+    const company = await this.prisma.deliveryCompany.findUnique({ where: { id } });
+    if (!company) throw notFound();
+    const phone = normalizePhone(input.phone ?? '', this.env.defaultPhoneRegion);
+    if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
+    const name = input.name?.trim() || company.name;
+    const existing = await this.prisma.user.findUnique({ where: { phone } });
+    if (!existing) {
+      await this.prisma.user.create({ data: { phone, name, role: 'dispatcher', dispatchCompanyId: id } });
+    } else if (existing.role === 'dispatcher' && !existing.dispatchCompanyId) {
+      // Someone who was a dispatcher before and was removed: the same account comes back.
+      await this.prisma.user.update({ where: { id: existing.id }, data: { dispatchCompanyId: id, isActive: true, name } });
+    } else {
+      // A buyer, seller, courier, or another company's dispatcher keeps that account.
+      throw new ApiError(409, 'company_invalid', 'This phone number already has an account');
+    }
+    return this.dto(company);
+  }
+
+  /** Takes a dispatcher off the company: the account stops working at once. The last one cannot be removed. */
+  async removeDispatcher(id: string, userId: string): Promise<DeliveryCompanyDto> {
+    const company = await this.prisma.deliveryCompany.findUnique({ where: { id } });
+    if (!company) throw notFound();
+    await this.prisma.$transaction(async (tx) => {
+      const mine = await tx.user.findMany({ where: { dispatchCompanyId: id, role: 'dispatcher' }, select: { id: true } });
+      if (!mine.some((d) => d.id === userId)) throw notFound();
+      if (mine.length === 1) throw new ApiError(409, 'company_invalid', 'A company needs at least one dispatcher');
+      await tx.user.update({ where: { id: userId }, data: { dispatchCompanyId: null, isActive: false } });
+      await tx.session.deleteMany({ where: { userId } });
+    });
+    return this.dto(company);
   }
 
   /** A new key replaces the old one at once. It is shown this one time. */

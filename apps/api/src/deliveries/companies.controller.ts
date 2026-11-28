@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
@@ -36,6 +36,14 @@ class CompanyDto {
 
   @IsOptional() @IsBoolean()
   isActive?: boolean;
+}
+
+class DispatcherDto {
+  @IsString() @trim() @MaxLength(20)
+  phone!: string;
+
+  @IsOptional() @IsString() @trim() @MaxLength(60)
+  name?: string;
 }
 
 class AssignCompanyDto {
@@ -106,6 +114,19 @@ export class CompaniesController {
   @Patch('admin/delivery-companies/:id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CompanyDto) {
     return this.companies.update(id, dto as never);
+  }
+
+  @Roles('admin')
+  @Post('admin/delivery-companies/:id/dispatchers')
+  @HttpCode(200)
+  addDispatcher(@Param('id', ParseUUIDPipe) id: string, @Body() dto: DispatcherDto) {
+    return this.companies.addDispatcher(id, dto);
+  }
+
+  @Roles('admin')
+  @Delete('admin/delivery-companies/:id/dispatchers/:userId')
+  removeDispatcher(@Param('id', ParseUUIDPipe) id: string, @Param('userId', ParseUUIDPipe) userId: string) {
+    return this.companies.removeDispatcher(id, userId);
   }
 
   @Roles('admin')

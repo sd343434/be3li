@@ -16,6 +16,7 @@ export default function CompaniesPage() {
   /** The company being edited, or null while adding a new one. */
   const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const [newDispatcher, setNewDispatcher] = useState({ phone: '', name: '' });
   const [apiKey, setApiKey] = useState<{ name: string; key: string } | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,6 +71,7 @@ export default function CompaniesPage() {
     setAdding(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const editingCompany = editing ? (companies?.find((c) => c.id === editing) ?? null) : null;
   const toggleGov = (id: string) => setForm((f) => ({ ...f, governorates: f.governorates.includes(id) ? f.governorates.filter((g) => g !== id) : [...f.governorates, id] }));
   const money = (v: string) => formatPrice(v, currency, locale);
   const gov = (id: string) => { const g = GOVERNORATES.find((x) => x.id === id); return g ? (locale === 'ar' ? g.ar : g.en) : id; };
@@ -95,7 +97,7 @@ export default function CompaniesPage() {
           <div className="form-grid">
             <div className="field"><label htmlFor="c-name">{t('admin.companyName')}</label><input id="c-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
             <div className="field"><label htmlFor="c-phone">{t('admin.companyPhone')}</label><input id="c-phone" className="input ltr" inputMode="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} /></div>
-            <div className="field"><label htmlFor="c-dispatcher">{t('admin.dispatcherPhone')}</label><input id="c-dispatcher" className="input ltr" inputMode="tel" disabled={!!editing} value={form.dispatcherPhone} onChange={(e) => setForm({ ...form, dispatcherPhone: e.target.value })} /></div>
+            {editing ? null : <div className="field"><label htmlFor="c-dispatcher">{t('admin.dispatcherPhone')}</label><input id="c-dispatcher" className="input ltr" inputMode="tel" disabled={!!editing} value={form.dispatcherPhone} onChange={(e) => setForm({ ...form, dispatcherPhone: e.target.value })} /></div>}
             <div className="field">
               <label htmlFor="c-mode">{t('admin.companyMode')}</label>
               <select id="c-mode" className="input" disabled={!!editing} value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as DeliveryCompanyMode })}>
@@ -117,6 +119,23 @@ export default function CompaniesPage() {
           </div>
           <label className="check"><input type="checkbox" checked={form.autoAssign} disabled={form.governorates.length === 0} onChange={(e) => setForm({ ...form, autoAssign: e.target.checked })} />{t('admin.companyAuto')}</label>
           <label className="check"><input type="checkbox" checked={form.autoSameDay} disabled={form.governorates.length === 0} onChange={(e) => setForm({ ...form, autoSameDay: e.target.checked })} />{t('admin.companyAutoSameDay')}</label>
+          {editingCompany ? (
+            <div className="field" data-testid="dispatchers">
+              <strong>{t('admin.dispatchers')}</strong>
+              <span className="hint">{t('admin.dispatchersHint')}</span>
+              {editingCompany.dispatchers.map((d) => (
+                <span key={d.id} className="row" data-testid="dispatcher-row" style={{ alignItems: 'center' }}>
+                  <span style={{ minWidth: 220 }}>{d.name} <span className="ltr muted">{d.phone}</span></span>
+                  <button type="button" className="btn btn-small btn-outline" disabled={busy || editingCompany.dispatchers.length === 1} onClick={() => window.confirm(`${t('admin.removeDispatcher')}: ${d.phone}`) && act(() => api.admin.removeCompanyDispatcher(editingCompany.id, d.id))}>{t('admin.removeDispatcher')}</button>
+                </span>
+              ))}
+              <span className="row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
+                <input className="input ltr" style={{ maxWidth: 220 }} data-testid="new-dispatcher-phone" inputMode="tel" aria-label={t('admin.newDispatcherPhone')} placeholder={t('admin.newDispatcherPhone')} value={newDispatcher.phone} onChange={(e) => setNewDispatcher({ ...newDispatcher, phone: e.target.value })} />
+                <input className="input" style={{ maxWidth: 220 }} aria-label={t('admin.dispatcherName')} placeholder={t('admin.dispatcherName')} value={newDispatcher.name} onChange={(e) => setNewDispatcher({ ...newDispatcher, name: e.target.value })} />
+                <button type="button" className="btn btn-small btn-outline" data-testid="add-dispatcher" disabled={busy || newDispatcher.phone.trim().length < 9} onClick={() => act(async () => { await api.admin.addCompanyDispatcher(editingCompany.id, newDispatcher.phone, newDispatcher.name || undefined); setNewDispatcher({ phone: '', name: '' }); })}>{t('admin.addDispatcher')}</button>
+              </span>
+            </div>
+          ) : null}
           <button type="button" className="btn btn-ink" data-testid="save-company" style={{ alignSelf: 'flex-start' }} disabled={busy || form.name.trim().length < 2 || !form.contactPhone || !form.dispatcherPhone} onClick={save}>{busy ? t('common.loading') : t('admin.saveCompany')}</button>
         </div>
       ) : null}
@@ -138,7 +157,7 @@ export default function CompaniesPage() {
                 <td>
                   <strong>{c.name}</strong>
                   <span className="ltr hint" style={{ display: 'block' }}>{c.contactPhone}</span>
-                  <span className="hint" style={{ display: 'block' }}>{t('role.dispatcher')}: <span className="ltr">{c.dispatcherPhone ?? '—'}</span></span>
+                  <span className="hint" style={{ display: 'block' }}>{t('admin.dispatchers')}: <span className="ltr">{c.dispatchers.map((d) => d.phone).join(' · ') || '—'}</span></span>
                   {c.isActive ? null : <span className="badge badge-danger">{t('common.disabled')}</span>}
                 </td>
                 <td>

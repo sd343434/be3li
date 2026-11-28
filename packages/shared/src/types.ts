@@ -962,6 +962,8 @@ export interface DeliveryCompanyDto {
   webhookUrl: string | null;
   hasApiKey: boolean;
   dispatcherPhone: string | null;
+  /** Everyone at the company who can sign in to its page. */
+  dispatchers: { id: string; name: string | null; phone: string }[];
   drivers: number;
   openTasks: number;
   delivered: number;

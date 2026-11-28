@@ -92,6 +92,33 @@ describe('Delivery companies', () => {
       await t.http().patch(`/admin/delivery-companies/${company.id}`).set(buyer.auth).send({ name: 'اختراق' }).expect(403);
     });
 
+    it('can have several dispatchers; a number is changed by adding the new one and removing the old', async () => {
+      const company = (await createCompany().expect(201)).body;
+      const first = await t.user('+962790000181', 'admin');
+      const base = `/admin/delivery-companies/${company.id}/dispatchers`;
+      // The only dispatcher cannot be removed.
+      expect((await t.http().delete(`${base}/${company.dispatchers[0].id}`).set(admin.auth)).body.code).toBe('company_invalid');
+
+      const added = (await t.http().post(base).set(admin.auth).send({ phone: '0790000189', name: 'ليلى' }).expect(200)).body;
+      expect(added.dispatchers.map((d: { phone: string }) => d.phone)).toEqual(['+962790000181', '+962790000189']);
+      const second = await t.user('+962790000189', 'admin');
+      expect((await t.http().get('/company').set(second.auth).expect(200)).body.name).toBe('السريع للتوصيل');
+
+      // Removing the first: their session stops working at once, and they cannot sign in again.
+      await t.http().delete(`${base}/${company.dispatchers[0].id}`).set(admin.auth).expect(200);
+      await t.http().get('/company').set(first.auth).expect(401);
+      await t.prisma.otpCode.deleteMany();
+      expect((await t.signIn('+962790000181', 'admin')).body.code).toBe('account_disabled');
+      expect((await t.http().get('/company').set(second.auth).expect(200)).body.dispatchers).toHaveLength(1);
+
+      // A number that belongs to a buyer cannot become a dispatcher; a removed dispatcher can come back.
+      expect((await t.http().post(base).set(admin.auth).send({ phone: '+962790000171' })).body.code).toBe('company_invalid');
+      await t.http().post(base).set(admin.auth).send({ phone: '+962790000181' }).expect(200);
+      await t.prisma.otpCode.deleteMany();
+      expect((await t.signIn('+962790000181', 'admin')).status).toBe(200);
+      await t.http().post(base).set(buyer.auth).send({ phone: '+962790000191' }).expect(403);
+    });
+
     it('refuses bad details and a dispatcher phone that already has an account', async () => {
       expect((await createCompany({ name: 'x' })).status).toBe(400);
       expect((await createCompany({ governorates: ['atlantis'] })).body.code).toBe('company_invalid');

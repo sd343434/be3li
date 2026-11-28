@@ -460,6 +460,8 @@ export function createApiClient(options: ApiClientOptions) {
       /** The answer carries the API key once, for a company on its own system. */
       createCompany: (input: DeliveryCompanyInput) => post<DeliveryCompanyDto & { apiKey?: string }>('/admin/delivery-companies', input),
       updateCompany: (id: string, input: Partial<DeliveryCompanyInput> & { isActive?: boolean }) => patch<DeliveryCompanyDto>(`/admin/delivery-companies/${id}`, input),
+      addCompanyDispatcher: (id: string, phone: string, name?: string) => post<DeliveryCompanyDto>(`/admin/delivery-companies/${id}/dispatchers`, { phone, name }),
+      removeCompanyDispatcher: (id: string, userId: string) => authed<DeliveryCompanyDto>(`/admin/delivery-companies/${id}/dispatchers/${userId}`, { method: 'DELETE' }),
       rotateCompanyKey: (id: string) => post<{ apiKey: string }>(`/admin/delivery-companies/${id}/api-key`),
       settleCompany: (id: string) => post<DeliveryCompanyDto>(`/admin/delivery-companies/${id}/settle`),
       assignDeliveryToCompany: (deliveryId: string, companyId: string) => post<DeliveryTask>(`/admin/deliveries/${deliveryId}/assign-company`, { companyId }),
