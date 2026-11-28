@@ -6,7 +6,7 @@ import { ApiError } from '../common/api-error';
 import { DispatchService } from '../deliveries/dispatch.service';
 import { normalizePhone } from '../common/phone';
 import { ENV, type Env } from '../config/env';
-import { toCard, cardInclude, PUBLIC_LISTING } from '../listings/listings.service';
+import { toCard, cardInclude, PUBLIC_LISTING, SELLABLE_LISTING } from '../listings/listings.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/payment.provider';
 import { PrismaService } from '../prisma/prisma.service';
@@ -153,13 +153,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   // ---------- pricing ----------
 
   /** A listing this user may buy in this quantity, or an error saying why not. */
-  private async purchasable(user: User, listingId: string, quantity: number) {
+  private async purchasable(user: User, listingId: string, quantity: number, auctionPrice?: Prisma.Decimal) {
     if (user.role !== 'buyer' && user.role !== 'seller') throw new ApiError(403, 'forbidden', 'Only buyers can order');
     const listing = await this.prisma.listing.findFirst({
-      where: { AND: [PUBLIC_LISTING, { id: listingId }] },
+      // An auction's winner buys it after it ended, when it is no longer in the market.
+      where: { AND: [auctionPrice ? SELLABLE_LISTING : PUBLIC_LISTING, { id: listingId }] },
       include: { category: true },
     });
     if (!listing) throw new ApiError(404, 'not_found', 'Listing not found');
+    // An auction is won by bidding, never bought from the cart.
+    if (listing.listingType === 'auction' && !auctionPrice) throw invalid('Auction listings are bought by bidding');
     if (listing.sellerId === user.id) throw new ApiError(403, 'own_listing', 'You cannot buy your own listing');
     // Real estate is contact-only: no online purchase and no delivery.
     if (listing.category.isRealEstate) throw invalid('Real-estate listings cannot be bought online');
@@ -171,13 +174,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Prices a basket and splits it into orders: items from the same seller that
    * are delivered by be3li travel together and pay one delivery fee.
    */
-  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number; governorate: string | null }, requested: DeliverySpeed): Promise<PricedOrder[]> {
+  private async price(user: User, items: OrderItemInput[], address: { lat: number; lng: number; governorate: string | null }, requested: DeliverySpeed, auctionPrice?: Prisma.Decimal): Promise<PricedOrder[]> {
     if (new Set(items.map((i) => i.listingId)).size !== items.length) throw invalid('The same listing appears twice');
     const settings = await this.settings.all();
 
     const groups = new Map<string, { sellerId: string; delivery: boolean; items: PricedItem[] }>();
     for (const item of items) {
-      const listing = await this.purchasable(user, item.listingId, item.quantity);
+      const listing = await this.purchasable(user, item.listingId, item.quantity, auctionPrice);
+      const unitPrice = auctionPrice ?? listing.price;
       const key = `${listing.sellerId}:${listing.deliveryEnabled}`;
       const group = groups.get(key) ?? { sellerId: listing.sellerId, delivery: listing.deliveryEnabled, items: [] };
       const cover = await this.prisma.listingMedia.findFirst({ where: { listingId: listing.id }, orderBy: { order: 'asc' } });
@@ -185,8 +189,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         listingId: listing.id,
         title: listing.title,
         quantity: item.quantity,
-        unitPrice: listing.price,
-        lineTotal: money(listing.price.mul(item.quantity)),
+        unitPrice,
+        lineTotal: money(unitPrice.mul(item.quantity)),
         coverImageId: cover?.uploadId ?? null,
       });
       groups.set(key, group);
@@ -279,11 +283,18 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * One order per seller. Each waits up to 30 minutes for its deposit; until
    * then nothing is reserved and the seller sees nothing.
    */
-  async place(user: User, items: OrderItemInput[], addressId: string, speed: DeliverySpeed = 'next_day'): Promise<Order[]> {
+  async place(
+    user: User,
+    items: OrderItemInput[],
+    addressId: string,
+    speed: DeliverySpeed = 'next_day',
+    auction?: { id: string; price: Prisma.Decimal; depositDueAt: Date },
+  ): Promise<Order[]> {
     const address = await this.address(user, addressId);
-    const priced = await this.price(user, items, address, speed);
+    const priced = await this.price(user, items, address, speed, auction?.price);
     const snapshot: AddressInput = { label: address.label, governorate: address.governorate ?? '', city: address.city, details: address.details, phone: address.phone, lat: address.lat, lng: address.lng };
-    const depositDueAt = new Date(Date.now() + DEPOSIT_WINDOW_MS);
+    // An auction's winner has until their offer expires; everyone else has 30 minutes.
+    const depositDueAt = auction?.depositDueAt ?? new Date(Date.now() + DEPOSIT_WINDOW_MS);
 
     const ids = await this.prisma.$transaction(async (tx) => {
       const created: string[] = [];
@@ -299,6 +310,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             ...o.amounts,
             deliverySpeed: o.speed,
             depositDueAt,
+            auctionId: auction?.id,
             address: snapshot as unknown as Prisma.InputJsonValue,
             pickup: (o.pickup ?? {}) as Prisma.InputJsonValue,
             items: { create: o.items.map(({ coverImageId: _cover, ...item }) => item) },
@@ -311,6 +323,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       return created;
     });
     return Promise.all(ids.map((id) => this.load(id).then((o) => this.toDto(o, user))));
+  }
+
+  /** The order for an auction's winner, at the winning amount. */
+  async placeForAuction(user: User, a: { auctionId: string; listingId: string; price: Prisma.Decimal; addressId: string; speed: DeliverySpeed; depositDueAt: Date }): Promise<Order> {
+    const [order] = await this.place(user, [{ listingId: a.listingId, quantity: 1 }], a.addressId, a.speed, { id: a.auctionId, price: a.price, depositDueAt: a.depositDueAt });
+    return order;
   }
 
   /**
@@ -338,12 +356,22 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       for (const item of order.items) {
         // The listing must still be on sale, and the stock is taken atomically.
         const taken = await tx.listing.updateMany({
-          where: { AND: [PUBLIC_LISTING, { id: item.listingId, quantity: { gte: item.quantity } }] },
+          where: { AND: [order.auctionId ? SELLABLE_LISTING : PUBLIC_LISTING, { id: item.listingId, quantity: { gte: item.quantity } }] },
           data: { quantity: { decrement: item.quantity } },
         });
         if (taken.count === 0) throw new ApiError(409, 'out_of_stock', `"${item.title}" is no longer available`);
       }
     });
+  }
+
+  /** Paying the deposit is what closes an auction: it is sold to this buyer. */
+  private async auctionSold(tx: Tx, order: DbOrder): Promise<void> {
+    if (!order.auctionId) return;
+    const sold = await tx.auction.updateMany({
+      where: { id: order.auctionId, status: 'awaiting_payment', offeredToId: order.buyerId },
+      data: { status: 'sold', winnerId: order.buyerId },
+    });
+    if (sold.count === 0) throw wrongState('This auction is no longer waiting for your payment');
   }
 
   private async restock(tx: Tx, orderId: string): Promise<void> {
@@ -378,6 +406,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           if (moved.count === 0) throw wrongState();
           await this.wallet.move(tx, user.id, order.depositAmount.neg(), 'payment', { orderId: id });
           await tx.payment.create({ data: { orderId: id, kind: 'deposit', amount: order.depositAmount, currency, provider: 'wallet', status: 'succeeded' } });
+          await this.auctionSold(tx, order);
           await this.record(tx, order, 'deposit_paid', user.id);
         });
       } catch (e) {
@@ -405,6 +434,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         const moved = await tx.order.updateMany({ where: { id, status: 'pending_deposit' }, data: { status: 'deposit_paid', fundsStatus: 'held' } });
         if (moved.count === 0) throw wrongState();
         await tx.payment.create({ data: { orderId: id, kind: 'deposit', amount: order.depositAmount, currency, provider: this.payments.name, providerRef: charge.ref, status: 'succeeded' } });
+        await this.auctionSold(tx, order);
         await this.record(tx, order, 'deposit_paid', user.id);
       });
     } catch (e) {

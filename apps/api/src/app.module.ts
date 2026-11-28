@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { AdminStatsController } from './admin/admin-stats.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
+import { AuctionEvents } from './auctions/auction-events';
+import { AuctionsController } from './auctions/auctions.controller';
+import { AuctionsService } from './auctions/auctions.service';
 import { AuthModule } from './auth/auth.module';
 import { AdminCategoriesController, CategoriesController } from './categories/categories.controller';
 import { CategoriesService } from './categories/categories.service';
@@ -45,6 +48,7 @@ import { UsersController } from './users/users.controller';
     CourierController,
     DeliveriesController,
     WalletController,
+    AuctionsController,
   ],
   providers: [
     SellersService,
@@ -55,6 +59,8 @@ import { UsersController } from './users/users.controller';
     OrdersService,
     DispatchService,
     DeliveriesService,
+    AuctionEvents,
+    AuctionsService,
     { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
   ],
 })

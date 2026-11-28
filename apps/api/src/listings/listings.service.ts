@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type Category, type Listing as DbListing, type ListingMedia, type User } from '@prisma/client';
+import { Prisma, type Auction, type Category, type Listing as DbListing, type ListingMedia, type User } from '@prisma/client';
 import type {
+  AuctionInfo,
   AdminListing,
   AttributeField,
   AttributeValues,
@@ -11,6 +12,7 @@ import type {
   ListingQuery,
   ReelItem,
 } from '@be3li/shared';
+import { auctionTerms } from '../auctions/auction-terms';
 import { ApiError } from '../common/api-error';
 import { normalizeArabic, searchTerms } from '../common/arabic';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -21,13 +23,13 @@ import { validateAttributes } from './attributes';
 export const PAGE_SIZE = 20;
 const MAX_IMAGES = 10;
 
-type WithCard = DbListing & { media: ListingMedia[]; category: Category };
+type WithCard = DbListing & { media: ListingMedia[]; category: Category; auction: Auction | null };
 type WithDetail = WithCard & { seller: User; category: Category & { parent: Category | null } };
 
-export const cardInclude = { media: { orderBy: { order: 'asc' as const } }, category: true };
+export const cardInclude = { media: { orderBy: { order: 'asc' as const } }, category: true, auction: true };
 
-/** A listing the public can see: active, from a seller in good standing. */
-const PUBLIC: Prisma.ListingWhereInput = {
+/** An active listing from a seller in good standing — whatever its auction's state. */
+export const SELLABLE_LISTING: Prisma.ListingWhereInput = {
   status: 'active',
   // Sold-out listings leave the market until stock is added again.
   quantity: { gt: 0 },
@@ -35,7 +37,26 @@ const PUBLIC: Prisma.ListingWhereInput = {
   category: { isActive: true, OR: [{ parentId: null }, { parent: { isActive: true } }] },
 };
 
+/** A listing the public can see. An auction leaves the market the moment it ends. */
+const PUBLIC: Prisma.ListingWhereInput = {
+  AND: [SELLABLE_LISTING, { OR: [{ listingType: { not: 'auction' } }, { auction: { status: { in: ['scheduled', 'live'] } } }] }],
+};
+
 export const PUBLIC_LISTING = PUBLIC;
+
+export function auctionInfo(a: Auction): AuctionInfo {
+  return {
+    id: a.id,
+    status: a.status,
+    startPrice: a.startPrice.toFixed(3),
+    minIncrement: a.minIncrement.toFixed(3),
+    buyNowPrice: a.buyNowPrice?.toFixed(3) ?? null,
+    currentBid: a.currentBid?.toFixed(3) ?? null,
+    bidCount: a.bidCount,
+    startsAt: a.startsAt.toISOString(),
+    endsAt: a.endsAt.toISOString(),
+  };
+}
 
 const invalid = (message: string) => new ApiError(400, 'listing_invalid', message);
 
@@ -52,6 +73,7 @@ export function toCard(l: WithCard): ListingCard {
     isRealEstate: l.category.isRealEstate,
     coverImageId: l.media.find((m) => m.type === 'image')?.uploadId ?? null,
     videoId: l.media.find((m) => m.type === 'video')?.uploadId ?? null,
+    auction: l.auction ? auctionInfo(l.auction) : null,
     status: l.status,
     createdAt: l.createdAt.toISOString(),
   };
@@ -184,6 +206,9 @@ export class ListingsService {
 
   async create(seller: User, input: ListingInput): Promise<Listing> {
     const reel = input.listingType === 'reel';
+    // An auction sells one item, delivered by be3li, starting at its start price.
+    const terms = input.listingType === 'auction' ? auctionTerms(input.auction) : null;
+    if (terms) input = { ...input, price: terms.startPrice.toFixed(3), quantity: 1, deliveryEnabled: true };
     const { row } = await this.prepare(seller, input);
     await this.checkImages(seller, input.imageIds);
     if (reel) {
@@ -197,7 +222,8 @@ export class ListingsService {
       data: {
         ...row,
         sellerId: seller.id,
-        listingType: reel ? 'reel' : 'photo',
+        listingType: reel ? 'reel' : terms ? 'auction' : 'photo',
+        ...(terms ? { auction: { create: terms } } : {}),
         media: {
           create: [
             ...input.imageIds.map((uploadId, order) => ({ uploadId, order, type: 'image' })),
@@ -220,6 +246,11 @@ export class ListingsService {
 
   async update(seller: User, id: string, input: Partial<ListingInput>): Promise<Listing> {
     const current = await this.owned(seller, id);
+    if (current.auction) {
+      // Bidders bid on what they saw: nothing changes after the first bid, and the price never does.
+      if (current.auction.bidCount > 0) throw new ApiError(409, 'auction_has_bids', 'An auction cannot be changed after the first bid');
+      input = { ...input, price: undefined, quantity: undefined, deliveryEnabled: undefined };
+    }
     const { row } = await this.prepare(seller, input, current);
     if (input.imageIds) {
       await this.checkImages(seller, input.imageIds, id);
@@ -237,8 +268,14 @@ export class ListingsService {
   }
 
   async remove(seller: User, id: string): Promise<void> {
-    await this.owned(seller, id);
-    await this.prisma.listing.update({ where: { id }, data: { status: 'deleted' } });
+    const current = await this.owned(seller, id);
+    if (current.auction && current.auction.bidCount > 0 && ['live', 'awaiting_payment'].includes(current.auction.status)) {
+      throw new ApiError(409, 'auction_has_bids', 'An auction cannot be removed after the first bid');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.listing.update({ where: { id }, data: { status: 'deleted' } });
+      await tx.auction.updateMany({ where: { listingId: id, status: { in: ['scheduled', 'live'] } }, data: { status: 'cancelled' } });
+    });
   }
 
   async mine(seller: User): Promise<ListingCard[]> {
@@ -295,13 +332,15 @@ export class ListingsService {
   }
 
   /** Public detail. The owner and admins can also open a hidden listing. */
-  async get(id: string, viewer?: User | null): Promise<Listing> {
+  async get(id: string, viewer?: User | null, includeEndedAuction = false): Promise<Listing> {
     const listing = await this.detail(id);
     const notFound = new ApiError(404, 'not_found', 'Listing not found');
     if (!listing || listing.status === 'deleted') throw notFound;
     const privileged = viewer && (viewer.role === 'admin' || viewer.id === listing.sellerId);
     if (!privileged) {
-      const visible = await this.prisma.listing.count({ where: { AND: [PUBLIC, { id }] } });
+      // An ended auction stays readable on its own page, so bidders can see how it went.
+      const rule = includeEndedAuction ? { ...SELLABLE_LISTING, quantity: undefined } : PUBLIC;
+      const visible = await this.prisma.listing.count({ where: { AND: [rule, { id }] } });
       if (!visible) throw notFound;
     }
     return this.toDetail(listing);
@@ -374,6 +413,14 @@ export class ListingsService {
         data: { status: hidden ? 'hidden' : 'active', hiddenReason: hidden ? reason : null },
       });
       if (moved.count === 0) throw new ApiError(404, 'not_found', 'Listing not found');
+      if (hidden) {
+        // Hiding an auction stops it for good: nobody is left owing a deposit for it.
+        const auction = await tx.auction.findFirst({ where: { listingId: id, status: { in: ['scheduled', 'live', 'awaiting_payment'] } } });
+        if (auction) {
+          await tx.auction.update({ where: { id: auction.id }, data: { status: 'cancelled', offeredToId: null, offeredAmount: null, offerExpiresAt: null } });
+          await tx.order.updateMany({ where: { auctionId: auction.id, status: 'pending_deposit' }, data: { status: 'cancelled', cancelledBy: 'admin', cancelReason: reason } });
+        }
+      }
       const listing = await tx.listing.findUniqueOrThrow({ where: { id }, include: { ...cardInclude, seller: true } });
       await this.notifications.notify(listing.sellerId, hidden ? 'listing_hidden' : 'listing_restored', { reason, title: listing.title }, tx);
       return this.toAdmin(listing);

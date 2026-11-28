@@ -1,4 +1,5 @@
 import type {
+  AuctionDetail,
   PaymentMethod,
   Wallet,
   AdminCourier,
@@ -290,6 +291,25 @@ export function createApiClient(options: ApiClientOptions) {
       reportIssue: (id: string, reason: string) => post<Order>(`/orders/${id}/report-issue`, { reason }),
     },
 
+    auctions: {
+      /** Public: auctions open for bidding (and ones about to start), ending soonest first. */
+      async list(): Promise<ListingCard[]> {
+        return parse(await raw('/auctions', { method: 'GET' }));
+      },
+      /** Public; with a session it also says where the viewer stands. */
+      async get(id: string): Promise<AuctionDetail> {
+        if (await options.tokens.get()) return authed<AuctionDetail>(`/auctions/${id}`);
+        return parse(await raw(`/auctions/${id}`, { method: 'GET' }));
+      },
+      bid: (id: string, amount: string | number) => post<AuctionDetail>(`/auctions/${id}/bids`, { amount: String(amount) }),
+      buyNow: (id: string) => post<AuctionDetail>(`/auctions/${id}/buy-now`),
+      /** The winner chooses where it goes; this creates the order whose deposit they then pay. */
+      checkout: (id: string, addressId: string, deliverySpeed: DeliverySpeed = 'next_day') =>
+        post<Order>(`/auctions/${id}/checkout`, { addressId, deliverySpeed }),
+      /** Address of the live-updates socket for one auction. */
+      socketUrl: (id: string) => `${base.replace(/^http/, 'ws')}/ws?auction=${id}`,
+    },
+
     wallet: {
       get: () => authed<Wallet>('/wallet'),
       /** Adds money to the wallet through the payment gateway. */
@@ -353,6 +373,8 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      /** Stops an auction for good, even after bids. */
+      cancelAuction: (auctionId: string, reason: string) => post<void>(`/admin/auctions/${auctionId}/cancel`, { reason }),
       listCouriers: () => authed<AdminCourier[]>('/admin/couriers'),
       createCourier: (input: CourierInput) => post<AdminCourier>('/admin/couriers', input),
       /** Records that the courier handed the collected cash to the platform. */

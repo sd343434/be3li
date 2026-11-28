@@ -73,6 +73,11 @@ export const API_ERROR_CODES = [
   'payment_failed',
   'address_invalid',
   'wallet_insufficient',
+  'auction_invalid',
+  'auction_not_live',
+  'bid_too_low',
+  'own_auction',
+  'auction_has_bids',
   'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
@@ -197,13 +202,16 @@ export const NOTIFICATION_TYPES = [
   'listing_restored',
   'order_update',
   'delivery_offered',
+  'auction_outbid',
+  'auction_won',
+  'auction_unsold',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface AppNotification {
   id: string;
   type: NotificationType;
-  data: { reason?: string; title?: string; number?: number; status?: OrderStatus; orderId?: string };
+  data: { reason?: string; title?: string; number?: number; status?: OrderStatus; orderId?: string; auctionId?: string };
   readAt: string | null;
   createdAt: string;
 }
@@ -261,8 +269,10 @@ export interface ListingInput {
   deliveryEnabled?: boolean;
   /** Upload ids of 1–10 listing images, in display order. A reel takes exactly one: its cover. */
   imageIds: string[];
-  /** `photo` (default) or `reel`. */
-  listingType?: 'photo' | 'reel';
+  /** `photo` (default), `reel` or `auction`. */
+  listingType?: 'photo' | 'reel' | 'auction';
+  /** Required for an auction. Its start price replaces `price`. */
+  auction?: AuctionInput;
   /** Upload id of the reel's video. Required for a reel. */
   videoId?: string;
 }
@@ -283,6 +293,8 @@ export interface ListingCard {
   coverImageId: string | null;
   /** Upload id of the reel's video, for reels. */
   videoId: string | null;
+  /** Set for auction listings. */
+  auction: AuctionInfo | null;
   status: ListingStatus;
   createdAt: string;
 }
@@ -595,3 +607,70 @@ export const WALLET_TOPUP_MAX = 1000;
 /** Reels: MP4 / MOV, up to two minutes. */
 export const VIDEO_MAX_SECONDS = 120;
 export const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+
+export const AUCTION_DURATION_DAYS = [1, 3, 7, 14] as const;
+/** After an auction ends, the bidder it is offered to has this long to pay the deposit. */
+export const AUCTION_PAYMENT_WINDOW_MINUTES = 60;
+/** A bid this close to the end pushes the end back by the same amount. */
+export const AUCTION_EXTENSION_SECONDS = 120;
+
+export type AuctionStatus = 'scheduled' | 'live' | 'awaiting_payment' | 'sold' | 'unsold' | 'cancelled';
+
+export interface AuctionInput {
+  startPrice: string | number;
+  /** A bid must beat the highest one by at least this much. */
+  minIncrement: string | number;
+  /** Optional price at which anyone can end the auction and buy at once. */
+  buyNowPrice?: string | number;
+  durationDays: (typeof AUCTION_DURATION_DAYS)[number];
+  /** ISO time; defaults to now. */
+  startsAt?: string;
+}
+
+export interface AuctionInfo {
+  id: string;
+  status: AuctionStatus;
+  startPrice: string;
+  minIncrement: string;
+  buyNowPrice: string | null;
+  /** Highest bid so far, or null before the first one. */
+  currentBid: string | null;
+  bidCount: number;
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface AuctionBid {
+  amount: string;
+  /** The bidder's name with most letters hidden. */
+  bidder: string;
+  mine: boolean;
+  createdAt: string;
+}
+
+export interface AuctionDetail {
+  listing: Listing;
+  auction: AuctionInfo;
+  /** Latest bids first. */
+  bids: AuctionBid[];
+  /** The lowest amount the next bid may be. */
+  nextMinimum: string;
+  /** For the signed-in viewer. */
+  mine: {
+    highest: boolean;
+    /** The auction ended and it is this viewer's turn to pay the deposit. */
+    offered: boolean;
+    offeredAmount: string | null;
+    offerExpiresAt: string | null;
+    /** The order created once this viewer starts paying. */
+    orderId: string | null;
+  };
+}
+
+/** Pushed to everyone watching an auction when anything about it changes. */
+export interface AuctionUpdate {
+  type: 'auction';
+  auction: AuctionInfo;
+  nextMinimum: string;
+  lastBid: { amount: string; bidder: string; createdAt: string } | null;
+}

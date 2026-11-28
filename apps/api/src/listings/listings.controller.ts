@@ -19,7 +19,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import type { AttributeValues, ItemCondition, ListingSort, ListingType, Market } from '@be3li/shared';
+import type { AttributeValues, AuctionInput, ItemCondition, ListingSort, ListingType, Market } from '@be3li/shared';
 import type { Request } from 'express';
 import { AuthService } from '../auth/auth.service';
 import { ApprovedSeller, CurrentUser, Public, Roles } from '../auth/decorators';
@@ -66,8 +66,12 @@ class CreateListingDto extends ListingOptionsDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsUUID(undefined, { each: true })
   imageIds!: string[];
 
-  @IsOptional() @IsIn(['photo', 'reel'])
-  listingType?: 'photo' | 'reel';
+  @IsOptional() @IsIn(['photo', 'reel', 'auction'])
+  listingType?: 'photo' | 'reel' | 'auction';
+
+  /** Checked field by field in the service. */
+  @IsOptional() @IsObject()
+  auction?: AuctionInput;
 
   @IsOptional() @IsUUID()
   videoId?: string;

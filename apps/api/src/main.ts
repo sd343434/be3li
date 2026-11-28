@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { attachAuctionSocket } from './auctions/auction-socket';
 import { setupApp } from './app.setup';
 import { ENV, type Env } from './config/env';
 
@@ -17,6 +18,7 @@ async function bootstrap() {
   if (env.trustProxy) app.set('trust proxy', 1);
   app.enableCors({ origin: env.corsOrigins });
   app.enableShutdownHooks();
+  attachAuctionSocket(app);
   await app.listen(env.port);
   new Logger('API').log(`be3li API listening on :${env.port}`);
 }

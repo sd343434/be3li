@@ -4,6 +4,7 @@
 // المرحلة 3: الإعلانات بالصور، صورها، والمفضلة.
 // المرحلة 4: العناوين، السلة، الطلبات، والمدفوعات.
 // المرحلة 5: المندوبون ومهام التوصيل.
+// المرحلة 7: المزادات والمزايدات.
 // باقي الجداول (القسم 9 من وثيقة المنتج) تُضاف مع مرحلتها.
 
 generator client {
@@ -65,6 +66,7 @@ model User {
   ordersSold           Order[]             @relation("seller")
   courierProfile       CourierProfile?
   walletTransactions   WalletTransaction[]
+  bids                 Bid[]
   deliveries           Delivery[]
 
   @@map("users")
@@ -258,6 +260,7 @@ model Listing {
   favorites  Favorite[]
   cartItems  CartItem[]
   orderItems OrderItem[]
+  auction    Auction?
 
   @@index([status, market, createdAt])
   @@index([categoryId])
@@ -375,6 +378,8 @@ model Order {
   issueReason       String?     @map("issue_reason")
   // same_day = توصيل فوري خلال اليوم، next_day = توصيل ثاني يوم.
   deliverySpeed     String      @default("next_day") @map("delivery_speed")
+  // طلب ناتج عن الفوز بمزاد (فاضي للطلبات العادية).
+  auctionId         String?     @map("auction_id") @db.Uuid
   // العربون لازم يندفع قبل هذا الوقت، وإلا بينلغى الطلب لحاله.
   depositDueAt      DateTime    @map("deposit_due_at")
   createdAt         DateTime    @default(now()) @map("created_at")
@@ -518,4 +523,59 @@ model WalletTransaction {
 
   @@index([userId, createdAt])
   @@map("wallet_transactions")
+}
+
+enum AuctionStatus {
+  scheduled // لسا ما بلّش
+  live // شغّال وبيستقبل مزايدات
+  awaiting_payment // خلص، وبانتظار عربون صاحب أعلى مزايدة
+  sold // الفائز دفع العربون
+  unsold // خلص بدون مزايدات، أو ما حدا من المزايدين دفع
+  cancelled // ألغاه البائع قبل أول مزايدة، أو الإدارة
+}
+
+// مزاد على إعلان واحد (قطعة وحدة).
+model Auction {
+  id             String        @id @default(uuid()) @db.Uuid
+  listingId      String        @unique @map("listing_id") @db.Uuid
+  startPrice     Decimal       @map("start_price") @db.Decimal(14, 3)
+  // أي مزايدة لازم تكون ≥ أعلى مزايدة + هذا الحد.
+  minIncrement   Decimal       @map("min_increment") @db.Decimal(14, 3)
+  // سعر الشراء الفوري (اختياري).
+  buyNowPrice    Decimal?      @map("buy_now_price") @db.Decimal(14, 3)
+  startsAt       DateTime      @map("starts_at")
+  // بيتمدّد دقيقتين مع كل مزايدة بآخر دقيقتين.
+  endsAt         DateTime      @map("ends_at")
+  status         AuctionStatus @default(scheduled)
+  currentBid     Decimal?      @map("current_bid") @db.Decimal(14, 3)
+  bidCount       Int           @default(0) @map("bid_count")
+  // بعد النهاية: المزايد اللي معروض عليه يدفع العربون، ولحد إمتى.
+  offeredToId    String?       @map("offered_to_id") @db.Uuid
+  offeredAmount  Decimal?      @map("offered_amount") @db.Decimal(14, 3)
+  offerExpiresAt DateTime?     @map("offer_expires_at")
+  // المزايدون اللي انعرض عليهم وما دفعوا بالمهلة.
+  passedOver     String[]      @default([]) @map("passed_over") @db.Uuid
+  winnerId       String?       @map("winner_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  bids    Bid[]
+
+  @@index([status, endsAt])
+  @@map("auctions")
+}
+
+model Bid {
+  id        String   @id @default(uuid()) @db.Uuid
+  auctionId String   @map("auction_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  amount    Decimal  @db.Decimal(14, 3)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([auctionId, amount])
+  @@map("bids")
 }
