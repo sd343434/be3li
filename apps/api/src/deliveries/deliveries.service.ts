@@ -160,7 +160,8 @@ export class DeliveriesService {
   /** An open same-day task this courier may take: on shift, and not one they passed on. */
   private async openFor(courier: User, id: string): Promise<boolean> {
     const profile = await this.profile(courier);
-    if (!profile.isAvailable) return false;
+    // Open same-day tasks are for independent couriers; a company's drivers get theirs from their dispatcher.
+    if (!profile.isAvailable || profile.companyId) return false;
     return (await this.prisma.delivery.count({ where: { id, broadcast: true, status: 'unassigned', NOT: { rejectedBy: { has: courier.id } } } })) > 0;
   }
 

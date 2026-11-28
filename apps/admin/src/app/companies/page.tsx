@@ -5,7 +5,7 @@ import { ApiClientError, errorKey, formatPrice, GOVERNORATES, type DeliveryCompa
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
-const EMPTY = { name: '', contactPhone: '', dispatcherPhone: '', mode: 'app' as DeliveryCompanyMode, governorates: [] as string[], autoAssign: false, webhookUrl: '' };
+const EMPTY = { name: '', contactPhone: '', dispatcherPhone: '', mode: 'app' as DeliveryCompanyMode, governorates: [] as string[], autoAssign: false, autoSameDay: false, webhookUrl: '' };
 
 /** Contracted delivery companies: open one, see its numbers, settle its account. */
 export default function CompaniesPage() {
@@ -98,6 +98,7 @@ export default function CompaniesPage() {
             </div>
           </div>
           <label className="check"><input type="checkbox" checked={form.autoAssign} disabled={form.governorates.length === 0} onChange={(e) => setForm({ ...form, autoAssign: e.target.checked })} />{t('admin.companyAuto')}</label>
+          <label className="check"><input type="checkbox" checked={form.autoSameDay} disabled={form.governorates.length === 0} onChange={(e) => setForm({ ...form, autoSameDay: e.target.checked })} />{t('admin.companyAutoSameDay')}</label>
           <button type="button" className="btn btn-ink" data-testid="save-company" style={{ alignSelf: 'flex-start' }} disabled={busy || form.name.trim().length < 2 || !form.contactPhone || !form.dispatcherPhone} onClick={save}>{busy ? t('common.loading') : t('admin.saveCompany')}</button>
         </div>
       ) : null}
@@ -128,7 +129,8 @@ export default function CompaniesPage() {
                 </td>
                 <td>
                   {c.governorates.length > 0 ? c.governorates.map(gov).join('، ') : '—'}
-                  {c.autoAssign ? <span className="hint" style={{ display: 'block' }}>{t('admin.autoAssign')}</span> : null}
+                  {c.autoAssign ? <span className="hint" style={{ display: 'block' }}>{t('speed.next_day')} — {t('admin.autoAssign')}</span> : null}
+                  {c.autoSameDay ? <span className="badge badge-brand" style={{ marginTop: 4 }}>{t('admin.sameDayBadge')}</span> : null}
                 </td>
                 <td>
                   <span style={{ display: 'block' }}>{t('admin.companyOpen', { count: c.openTasks })} · {t('admin.companyDelivered', { count: c.delivered })}</span>

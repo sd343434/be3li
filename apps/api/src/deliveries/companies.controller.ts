@@ -28,6 +28,9 @@ class CompanyDto {
   @IsOptional() @IsBoolean()
   autoAssign?: boolean;
 
+  @IsOptional() @IsBoolean()
+  autoSameDay?: boolean;
+
   @IsOptional() @IsString() @trim() @MaxLength(300)
   webhookUrl?: string;
 

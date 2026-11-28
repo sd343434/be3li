@@ -942,8 +942,10 @@ export interface DeliveryCompanyInput {
   mode: DeliveryCompanyMode;
   /** Governorates it covers. */
   governorates?: string[];
-  /** Send orders picked up in those governorates to this company by themselves. */
+  /** Send next-day orders picked up in those governorates to this company by themselves. */
   autoAssign?: boolean;
+  /** Send same-day orders there to this company, instead of offering them to every courier on shift. */
+  autoSameDay?: boolean;
   /** Mode `api`: where be3li tells the company about a new task (https). */
   webhookUrl?: string;
 }
@@ -955,6 +957,7 @@ export interface DeliveryCompanyDto {
   mode: DeliveryCompanyMode;
   governorates: string[];
   autoAssign: boolean;
+  autoSameDay: boolean;
   isActive: boolean;
   webhookUrl: string | null;
   hasApiKey: boolean;

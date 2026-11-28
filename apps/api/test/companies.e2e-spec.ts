@@ -164,6 +164,34 @@ describe('Delivery companies', () => {
       expect((await t.http().get('/company/deliveries').set(dispatcher.auth).expect(200)).body).toHaveLength(1);
     });
 
+    it('can be the company for same-day orders, which then skip the open offer to every courier', async () => {
+      const sameDayOrder = async () => {
+        const imageId = (await t.http().post('/uploads').query({ purpose: 'listing_image' }).set(seller.auth).attach('file', PNG(seed++), 'p.png').expect(201)).body.id;
+        const listing = (await t.http().post('/listings').set(seller.auth).send({ categoryId, market: 'new', title: 'سماعات لاسلكية أصلية', description: 'سماعات بلوتوث جديدة مع كفالة سنة.', price: '100', city: 'عمّان', quantity: 5, imageIds: [imageId] }).expect(201)).body;
+        const order = (await t.http().post('/orders').set(buyer.auth).send({ items: [{ listingId: listing.id, quantity: 1 }], addressId, deliverySpeed: 'same_day' }).expect(201)).body[0];
+        await t.http().post(`/orders/${order.id}/pay-deposit`).set(buyer.auth).expect(200);
+        await t.http().post(`/orders/${order.id}/seller-confirm`).set(seller.auth).expect(200);
+        return (await t.http().get('/admin/deliveries').set(admin.auth).expect(200)).body.find((d: { orderId: string }) => d.orderId === order.id);
+      };
+      // An independent courier on shift: without a same-day company the task is open to them.
+      await t.http().post('/admin/couriers').set(admin.auth).send({ phone: '+962790000196', name: 'مستقل', vehicleType: 'دراجة', vehiclePlate: '1-1', idDocumentId: await doc(admin), licenseDocumentId: await doc(admin) }).expect(201);
+      const independent = await t.user('+962790000196', 'courier');
+      await t.http().post('/courier/availability').set(independent.auth).send({ available: true }).expect(200);
+      const open = await sameDayOrder();
+      expect(open).toMatchObject({ speed: 'same_day', company: null });
+      expect((await t.http().get('/courier/home').set(independent.auth).expect(200)).body.tasks).toHaveLength(1);
+
+      // With a same-day company for Amman, the next one goes straight to it.
+      const { dispatcher } = await appCompany({ governorates: ['amman'], autoSameDay: true });
+      const taken = await sameDayOrder();
+      expect(taken).toMatchObject({ speed: 'same_day', company: { name: 'السريع للتوصيل' }, status: 'unassigned' });
+      expect((await t.http().get('/company/deliveries').set(dispatcher.auth).expect(200)).body.map((d: { id: string }) => d.id)).toEqual([taken.id]);
+      expect((await t.http().get('/courier/home').set(independent.auth).expect(200)).body.tasks).toHaveLength(1); // still only the first
+      // Next-day orders are not its business unless set to take them too.
+      const nextDay = await readyOrder();
+      expect((await t.http().get('/admin/deliveries').set(admin.auth).expect(200)).body.find((d: { id: string }) => d.id === nextDay.taskId).company).toBeNull();
+    });
+
     it('stops receiving tasks once switched off', async () => {
       const { company, dispatcher } = await appCompany();
       await t.http().patch(`/admin/delivery-companies/${company.id}`).set(admin.auth).send({ isActive: false }).expect(200);

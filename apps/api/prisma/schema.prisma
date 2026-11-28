@@ -824,6 +824,8 @@ model DeliveryCompany {
   /// Governorates it covers; with `autoAssign`, orders picked up there go to it by themselves.
   governorates  String[] @default([])
   autoAssign    Boolean  @default(false) @map("auto_assign")
+  /// The same for same-day orders, which otherwise go out to every courier on shift.
+  autoSameDay   Boolean  @default(false) @map("auto_same_day")
   isActive      Boolean  @default(true) @map("is_active")
   /// Partner API (mode api): only the key's hash is kept.
   apiKeyHash    String?  @unique @map("api_key_hash")

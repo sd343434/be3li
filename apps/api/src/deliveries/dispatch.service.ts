@@ -36,10 +36,23 @@ export class DispatchService implements DeliveryProvider {
     const delivery = await this.prisma.delivery.findUnique({ where: { id: deliveryId }, include: { order: true } });
     if (!delivery || delivery.status !== 'unassigned') return;
 
-    // Same-day: tell every courier on shift; whoever accepts first carries it.
+    // A task already with a delivery company waits for that company's dispatcher (or its own system).
+    if (delivery.companyId) return;
+    // A company that covers the seller's governorate, and takes this kind of order automatically, gets it.
+    const seller = await this.prisma.sellerApplication.findFirst({ where: { userId: delivery.order.sellerId, status: 'approved' }, orderBy: { createdAt: 'desc' } });
+    const company = seller?.governorate
+      ? await this.prisma.deliveryCompany.findFirst({
+          where: { isActive: true, governorates: { has: seller.governorate }, ...(delivery.broadcast ? { autoSameDay: true } : { autoAssign: true }) },
+          orderBy: { createdAt: 'asc' },
+        })
+      : null;
+    if (company) return this.handToCompany(delivery.id, company.id);
+
+    // Same-day with no company for it: tell every courier on shift; whoever accepts first carries it.
     if (delivery.broadcast) {
       const onShift = await this.prisma.courierProfile.findMany({
-        where: { isAvailable: true, userId: { notIn: delivery.rejectedBy }, user: { role: 'courier', isActive: true } },
+        // Company drivers take their company's tasks only.
+        where: { isAvailable: true, companyId: null, userId: { notIn: delivery.rejectedBy }, user: { role: 'courier', isActive: true } },
         select: { userId: true },
       });
       for (const courier of onShift) {
@@ -47,15 +60,6 @@ export class DispatchService implements DeliveryProvider {
       }
       return;
     }
-
-    // A task already with a delivery company waits for that company's dispatcher (or its own system).
-    if (delivery.companyId) return;
-    // A company that covers the seller's governorate, and takes its orders automatically, gets it.
-    const seller = await this.prisma.sellerApplication.findFirst({ where: { userId: delivery.order.sellerId, status: 'approved' }, orderBy: { createdAt: 'desc' } });
-    const company = seller?.governorate
-      ? await this.prisma.deliveryCompany.findFirst({ where: { isActive: true, autoAssign: true, governorates: { has: seller.governorate } }, orderBy: { createdAt: 'asc' } })
-      : null;
-    if (company) return this.handToCompany(delivery.id, company.id);
 
     const { autoAssign } = await this.settings.all();
     if (!autoAssign) return; // stays unassigned until the admin team assigns it

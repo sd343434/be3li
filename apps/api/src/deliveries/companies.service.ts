@@ -52,6 +52,7 @@ export class CompaniesService {
       mode: c.mode as DeliveryCompanyDto['mode'],
       governorates: c.governorates,
       autoAssign: c.autoAssign,
+      autoSameDay: c.autoSameDay,
       isActive: c.isActive,
       webhookUrl: c.webhookUrl,
       hasApiKey: !!c.apiKeyHash,
@@ -80,7 +81,8 @@ export class CompaniesService {
         throw invalid('The webhook must be an https address');
       }
     }
-    return { name, mode: input.mode, governorates, autoAssign: !!input.autoAssign && governorates.length > 0, webhookUrl };
+    // Taking orders automatically only makes sense for the governorates the company covers.
+    return { name, mode: input.mode, governorates, autoAssign: !!input.autoAssign && governorates.length > 0, autoSameDay: !!input.autoSameDay && governorates.length > 0, webhookUrl };
   }
 
   async list(): Promise<DeliveryCompanyDto[]> {
@@ -113,7 +115,7 @@ export class CompaniesService {
     if (!current) throw notFound();
     // Only what was actually sent replaces what is stored.
     const sent = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
-    const data = this.check({ name: current.name, governorates: current.governorates, autoAssign: current.autoAssign, webhookUrl: current.webhookUrl ?? undefined, ...sent, mode: current.mode as 'app' | 'api' });
+    const data = this.check({ name: current.name, governorates: current.governorates, autoAssign: current.autoAssign, autoSameDay: current.autoSameDay, webhookUrl: current.webhookUrl ?? undefined, ...sent, mode: current.mode as 'app' | 'api' });
     // How a company works is fixed when it is opened.
     return this.dto(await this.prisma.deliveryCompany.update({ where: { id }, data: { ...data, mode: current.mode, isActive: input.isActive ?? current.isActive } }));
   }
