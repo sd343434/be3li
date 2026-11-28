@@ -119,7 +119,7 @@ export default function CompanyPage() {
                 </td>
                 <td>{task.pickup.name}<span className="hint" style={{ display: 'block' }}>{task.pickup.address}</span></td>
                 <td>{task.dropoff.name}<span className="hint" style={{ display: 'block' }}>{task.dropoff.address}</span></td>
-                <td><span className="badge badge-delivery">{t(`courier.taskStatus.${task.status}`)}</span></td>
+                <td><span className="badge badge-delivery">{t(`dispatch.taskStatus.${task.status}`)}</span></td>
                 <td>
                   {task.courier ? <span style={{ display: 'block' }}>{task.courier.name} <span className="ltr muted">{task.courier.phone}</span></span> : null}
                   {appMode && (task.status === 'unassigned' || task.status === 'offered') ? (

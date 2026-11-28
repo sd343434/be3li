@@ -99,7 +99,7 @@ export default function DeliveriesPage() {
                   {money(task.cashToCollect)}
                   <span className="hint" style={{ display: 'block' }}>{t('admin.courierEarning')}: {money(task.courierEarning)}</span>
                 </td>
-                <td><span className={`badge ${BADGE[task.status] ?? 'badge-delivery'}`}>{t(`courier.taskStatus.${task.status}`)}</span></td>
+                <td><span className={`badge ${BADGE[task.status] ?? 'badge-delivery'}`}>{t(`dispatch.taskStatus.${task.status}`)}</span></td>
                 <td>
                   {task.company ? <span className="badge badge-delivery" style={{ display: 'inline-block', marginBottom: 4 }}>{t('admin.withCompany', { name: task.company.name })}</span> : null}
                   {task.courier ? (
