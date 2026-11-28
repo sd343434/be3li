@@ -267,7 +267,7 @@ export function createApiClient(options: ApiClientOptions) {
         return parse(await raw(`/listings/${id}`, { method: 'GET' }));
       },
       /** Public: reels, newest first, optionally for one market. */
-      async reels(query: { market?: 'new' | 'used'; page?: number } = {}): Promise<{ items: ReelItem[]; total: number }> {
+      async reels(query: { market?: 'new' | 'used'; page?: number; q?: string } = {}): Promise<{ items: ReelItem[]; total: number }> {
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));
         return parse(await raw(`/reels?${params}`, { method: 'GET' }));
@@ -317,8 +317,8 @@ export function createApiClient(options: ApiClientOptions) {
 
     auctions: {
       /** Public: auctions open for bidding (and ones about to start), ending soonest first. */
-      async list(): Promise<ListingCard[]> {
-        return parse(await raw('/auctions', { method: 'GET' }));
+      async list(q?: string): Promise<ListingCard[]> {
+        return parse(await raw(`/auctions${q ? `?q=${encodeURIComponent(q)}` : ''}`, { method: 'GET' }));
       },
       /** Public; with a session it also says where the viewer stands. */
       async get(id: string): Promise<AuctionDetail> {

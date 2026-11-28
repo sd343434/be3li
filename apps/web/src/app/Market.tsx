@@ -27,6 +27,7 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
   const [total, setTotal] = useState(initial?.total ?? 0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(initial === null);
+  const [approximate, setApproximate] = useState(false);
   const request = useRef(0);
   // The server already rendered the first page of the new market.
   const skipFirst = useRef(initial !== null);
@@ -47,7 +48,7 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
       setLoading(true);
       try {
         if (tab === 'auction') {
-          const auctions = await api.auctions.list();
+          const auctions = await api.auctions.list(q || undefined);
           if (id !== request.current) return;
           setItems(auctions);
           setTotal(auctions.length);
@@ -55,7 +56,8 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
           return;
         }
         const result = await api.listings.search({
-          market: tab,
+          // A search looks in every section at once.
+          market: q ? undefined : tab,
           categoryId: category ?? undefined,
           q: q || undefined,
           priceMin: filters.priceMin ? Number(filters.priceMin) : undefined,
@@ -66,6 +68,7 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
           page: nextPage,
         });
         if (id !== request.current) return;
+        setApproximate(!!result.approximate);
         setItems((current) => (nextPage === 1 ? result.items : [...current, ...result.items]));
         setTotal(result.total);
         setPage(nextPage);
@@ -100,14 +103,12 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
             </button>
           ))}
         </div>
-        {tab !== 'auction' ? (
-          <div className="search">
+        <div className="search">
             <input className="input" type="search" data-testid="search" aria-label={t('common.search')} placeholder={t('home.searchPlaceholder')} value={text} onChange={(e) => setText(e.target.value)} />
-            <button type="button" className={`btn btn-small ${filtered ? 'btn-ink' : 'btn-outline'}`} data-testid="filters-toggle" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+            {tab === 'auction' ? null : <button type="button" className={`btn btn-small ${filtered ? 'btn-ink' : 'btn-outline'}`} data-testid="filters-toggle" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
               {t('filter.title')}
-            </button>
-          </div>
-        ) : null}
+            </button>}
+        </div>
       </div>
 
       {tab !== 'auction' && showFilters ? (
@@ -148,7 +149,8 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
 
       <BannerStrip placement={tab === 'auction' ? 'auctions' : 'home'} categoryId={tab === 'auction' ? null : category} />
 
-      {!loading || items.length > 0 ? <p className="hint" data-testid="result-count">{t('home.results', { count: total })}</p> : null}
+      {!loading || items.length > 0 ? <p className="hint" data-testid="result-count">{t('home.results', { count: total })}{q && tab !== 'auction' ? ` · ${t('search.allSections')}` : ''}</p> : null}
+      {approximate ? <p className="hint" data-testid="search-approximate" style={{ color: 'var(--color-brand-text)' }}>{t('search.approximate', { q })}</p> : null}
 
       {items.length > 0 ? (
         <div className="grid">{items.map((item) => <ListingTile key={item.id} listing={item} />)}</div>

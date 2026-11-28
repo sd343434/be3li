@@ -357,6 +357,8 @@ export interface ListingQuery {
 export interface ListingPage {
   items: ListingCard[];
   total: number;
+  /** Nothing matched the search as typed; these are listings spelled almost like it. */
+  approximate?: boolean;
   page: number;
   pageSize: number;
 }

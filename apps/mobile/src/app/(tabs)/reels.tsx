@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Platform, Pressable, Share, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Platform, Pressable, Share, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { AppText, colors, fonts, Icon, radius, space, touch, useAuth, useI18n, type IconName } from '@be3li/mobile-kit';
 import type { Market, MessageKey, ReelItem } from '@be3li/shared';
 import { usePlatform } from '../../features/platform';
@@ -25,7 +25,7 @@ function Action({ icon, label, onPress, active = false, testID }: { icon: IconNa
 
 /** ريلز البائعين: فيديو بكامل الشاشة، سحب لفوق/تحت، وشراء من نفس الشاشة. */
 export default function Reels() {
-  const { t } = useI18n();
+  const { t, rtl } = useI18n();
   const { api, status } = useAuth();
   const { price, isFavorite, toggleFavorite, setCheckoutItems } = usePlatform();
   const router = useRouter();
@@ -39,6 +39,14 @@ export default function Reels() {
   const [focused, setFocused] = useState(true);
   const [shared, setShared] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(text.trim()), 400);
+    return () => clearTimeout(timer);
+  }, [text]);
 
   useFocusEffect(
     useCallback(() => {
@@ -53,13 +61,13 @@ export default function Reels() {
     setReels(null);
     setIndex(0);
     void api.listings
-      .reels({ market: tab })
+      .reels({ market: tab, q: q || undefined })
       .then((r) => !cancelled && setReels(r.items))
       .catch(() => !cancelled && setReels([]));
     return () => {
       cancelled = true;
     };
-  }, [api, tab]);
+  }, [api, tab, q]);
 
   const onViewable = useRef(({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
     const first = viewableItems[0];
@@ -110,9 +118,15 @@ export default function Reels() {
           </Pressable>
         );
       })}
-      <Pressable accessibilityRole="button" accessibilityLabel={t('common.search')} onPress={() => router.replace('/')} style={{ position: 'absolute', end: space.md, width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="search" color={colors.white} />
+      <Pressable testID="reels-search-toggle" accessibilityRole="button" accessibilityLabel={t('common.search')} accessibilityState={{ expanded: searching }} onPress={() => { if (searching) setText(''); setSearching(!searching); }} style={{ position: 'absolute', end: space.md, width: touch.min, height: touch.min, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={searching ? 'close' : 'search'} color={colors.white} />
       </Pressable>
+      {searching ? (
+        <View style={{ position: 'absolute', top: touch.min + 6, start: space.lg, end: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 46, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: colors.white }}>
+          <Icon name="search" size={18} color={colors.muted} />
+          <TextInput testID="reels-search" autoFocus accessibilityLabel={t('common.search')} placeholder={t('search.reels')} placeholderTextColor={colors.mutedSoft} value={text} onChangeText={setText} returnKeyType="search" style={{ flex: 1, minHeight: 46, fontFamily: fonts.text, fontSize: 15, color: colors.ink, textAlign: rtl ? 'right' : 'left' }} />
+        </View>
+      ) : null}
     </View>
   );
 

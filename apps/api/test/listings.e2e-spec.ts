@@ -252,6 +252,27 @@ describe('Photo listings, search and favorites', () => {
       expect(page.items[0].coverImageId).toBeTruthy();
     });
 
+    it('matches singular with plural, and with or without «ال»', async () => {
+      // (Two listings mention headphones: one in its title, one in its description.)
+      expect(await titles({ q: 'سماعه' })).toContain('سماعات لاسلكية أصلية');
+      expect(await titles({ q: 'السماعات' })).toContain('سماعات لاسلكية أصلية');
+      expect(await titles({ q: 'اللاسلكيات' })).toEqual(['سماعات لاسلكية أصلية']);
+      expect(await titles({ q: 'كنبات' })).toEqual(['كنبة زاوية مودرن']);
+      expect(await titles({ q: 'الكنبة' })).toEqual(['كنبة زاوية مودرن']);
+    });
+
+    it('forgives a spelling mistake when nothing matches as typed, and says so', async () => {
+      const page = (await t.http().get('/listings').query({ q: 'لاسلكيط' }).expect(200)).body;
+      expect(page.items.map((l: { title: string }) => l.title)).toEqual(['سماعات لاسلكية أصلية']);
+      expect(page.approximate).toBe(true);
+      expect((await t.http().get('/listings').query({ q: 'ايفوون' }).expect(200)).body.items).toHaveLength(1);
+      // An exact match is never mixed with look-alikes.
+      expect((await t.http().get('/listings').query({ q: 'كنبة' }).expect(200)).body.approximate).toBe(false);
+      // Something unrelated still finds nothing, and the other filters still apply.
+      expect(await titles({ q: 'طيارة ورقية' })).toEqual([]);
+      expect(await titles({ q: 'لاسلكيط', market: 'used' })).toEqual([]);
+    });
+
     it('finds Arabic text however hamzas, taa marbuta and diacritics are typed', async () => {
       expect(await titles({ q: 'ايفون' })).toEqual(['آيفون 15 برو مستعمل']);
       expect(await titles({ q: 'أيفون ١٥' })).toEqual(['آيفون 15 برو مستعمل']);

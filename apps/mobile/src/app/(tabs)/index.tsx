@@ -42,6 +42,7 @@ export default function Home() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [approximate, setApproximate] = useState(false);
   const [unread, setUnread] = useState(0);
   const request = useRef(0);
 
@@ -58,26 +59,29 @@ export default function Home() {
       try {
         if (tab === 'auction') {
           // Auctions come whole, ending soonest first.
-          const auctions = await api.auctions.list();
+          const auctions = await api.auctions.list(q || undefined);
           if (id !== request.current) return;
+          setApproximate(false);
           setItems(auctions);
           setTotal(auctions.length);
           setPage(1);
           return;
         }
         const result = await api.listings.search({
-          market: tab,
+          // A search looks in every section at once: new, used and auctions.
+          market: q ? undefined : tab,
           categoryId: category ?? undefined,
           q: q || undefined,
           priceMin: filters.priceMin ? Number(filters.priceMin) : undefined,
           priceMax: filters.priceMax ? Number(filters.priceMax) : undefined,
           city: filters.city || undefined,
           // Condition only means something in the used market.
-          condition: tab === 'used' ? (filters.condition ?? undefined) : undefined,
+          condition: tab === 'used' && !q ? (filters.condition ?? undefined) : undefined,
           sort: filters.sort,
           page: nextPage,
         });
         if (id !== request.current) return; // a newer search already replaced this one
+        setApproximate(!!result.approximate);
         setItems((current) => (nextPage === 1 ? result.items : [...current, ...result.items]));
         setTotal(result.total);
         setPage(nextPage);
@@ -260,10 +264,14 @@ export default function Home() {
       {/* The admin team's ad for this place: the auctions, the chosen category, or the market. */}
       <Banners placement={tab === 'auction' ? 'auctions' : 'home'} categoryId={tab === 'auction' ? null : category} />
 
-      {tab !== 'auction' && !loading ? (
-        <AppText testID="result-count" variant="muted" style={{ paddingHorizontal: space.lg, fontSize: 13 }}>
-          {t('home.results', { count: total })}
-        </AppText>
+      {!loading && (tab !== 'auction' || q) ? (
+        <View style={{ paddingHorizontal: space.lg, gap: 2 }}>
+          <AppText testID="result-count" variant="muted" style={{ fontSize: 13 }}>
+            {t('home.results', { count: total })}
+            {q && tab !== 'auction' ? ` · ${t('search.allSections')}` : ''}
+          </AppText>
+          {approximate ? <AppText testID="search-approximate" style={{ fontSize: 13, color: colors.brandText }}>{t('search.approximate', { q })}</AppText> : null}
+        </View>
       ) : null}
     </View>
   );

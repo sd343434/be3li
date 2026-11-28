@@ -277,6 +277,8 @@ model Listing {
   @@index([status, market, createdAt])
   @@index([categoryId])
   @@index([sellerId])
+  // Spelling-tolerant search (pg_trgm).
+  @@index([searchText(ops: raw("gin_trgm_ops"))], map: "listings_search_text_trgm", type: Gin)
   @@map("listings")
 }
 

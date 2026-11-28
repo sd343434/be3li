@@ -16,7 +16,7 @@ import { AuctionEntries } from '../auctions/auction-entries';
 import { auctionTerms } from '../auctions/auction-terms';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { ApiError } from '../common/api-error';
-import { normalizeArabic, searchTerms } from '../common/arabic';
+import { normalizeArabic, searchStems, searchTerms } from '../common/arabic';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
@@ -302,6 +302,36 @@ export class ListingsService {
     return rows.map(toCard);
   }
 
+  /**
+   * Turns what the user typed into conditions. First by the core of each word
+   * (so singular finds plural); if nothing matches, by spelling similarity, so
+   * a typo still finds the listing. `approximate` says the second was used.
+   */
+  async textFilter(q: string | undefined, base: Prisma.ListingWhereInput[]): Promise<{ where: Prisma.ListingWhereInput[]; approximate: boolean }> {
+    const stems = searchStems(q ?? '');
+    if (stems.length === 0) return { where: [], approximate: false };
+    // Every word of the search must begin a word of the listing (after «ال», «و», «ب», «لل» if present),
+    // so «ساعة» finds «الساعات» but not «مساعدة».
+    const starts = ['', 'ال', 'و', 'وال', 'ب', 'بال', 'لل', 'ل'];
+    const exact: Prisma.ListingWhereInput[] = stems.map((stem) => ({
+      OR: [{ searchText: { startsWith: stem } }, ...starts.map((prefix) => ({ searchText: { contains: ` ${prefix}${stem}` } }))],
+    }));
+    if ((await this.prisma.listing.count({ where: { AND: [...base, ...exact] } })) > 0) return { where: exact, approximate: false };
+
+    // Nothing matched as written: look for words spelled almost like it, keeping only the closest ones.
+    let ids: string[] | null = null;
+    for (const term of searchTerms(q ?? '')) {
+      if (term.length < 3) continue;
+      const rows = await this.prisma.$queryRaw<{ id: string; score: number }[]>`
+        SELECT id, word_similarity(${term}, search_text)::float8 AS score FROM listings
+        WHERE status = 'active' AND word_similarity(${term}, search_text) >= 0.4 ORDER BY score DESC LIMIT 200`;
+      const best = rows[0]?.score ?? 0;
+      const found = rows.filter((r) => r.score >= best - 0.1).map((r) => r.id);
+      ids = ids === null ? found : ids.filter((id) => found.includes(id));
+    }
+    return ids && ids.length > 0 ? { where: [{ id: { in: ids } }], approximate: true } : { where: exact, approximate: false };
+  }
+
   async search(query: ListingQuery): Promise<ListingPage> {
     const and: Prisma.ListingWhereInput[] = [PUBLIC];
     if (query.market) and.push({ market: query.market });
@@ -311,8 +341,8 @@ export class ListingsService {
     if (query.priceMin !== undefined) and.push({ price: { gte: query.priceMin } });
     if (query.priceMax !== undefined) and.push({ price: { lte: query.priceMax } });
     if (query.city?.trim()) and.push({ cityNorm: { contains: normalizeArabic(query.city) } });
-    // Every word of the search must appear somewhere in the listing.
-    for (const term of searchTerms(query.q ?? '')) and.push({ searchText: { contains: term } });
+    const text = await this.textFilter(query.q, and);
+    and.push(...text.where);
 
     const where = { AND: and };
     const page = query.page ?? 1;
@@ -326,12 +356,12 @@ export class ListingsService {
       }),
       this.prisma.listing.count({ where }),
     ]);
-    return { items: rows.map(toCard), total, page, pageSize: PAGE_SIZE };
+    return { items: rows.map(toCard), total, page, pageSize: PAGE_SIZE, approximate: text.approximate };
   }
 
-  /** The reels feed: newest first, with what the full-screen player needs. */
-  async reels(query: { market?: 'new' | 'used'; page?: number }): Promise<{ items: ReelItem[]; total: number }> {
-    const where = { AND: [PUBLIC, { listingType: 'reel' as const }, ...(query.market ? [{ market: query.market }] : [])] };
+  async reels(query: { market?: 'new' | 'used'; page?: number; q?: string }): Promise<{ items: ReelItem[]; total: number }> {
+    const base: Prisma.ListingWhereInput[] = [PUBLIC, { listingType: 'reel' as const }, ...(query.market ? [{ market: query.market }] : [])];
+    const where = { AND: [...base, ...(await this.textFilter(query.q, base)).where] };
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.listing.findMany({ where, include: { ...cardInclude, seller: true }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: ((query.page ?? 1) - 1) * PAGE_SIZE, take: PAGE_SIZE }),
       this.prisma.listing.count({ where }),

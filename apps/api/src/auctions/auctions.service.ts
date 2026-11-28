@@ -59,10 +59,11 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
   // ---------- reading ----------
 
   /** Auctions open for bidding or about to start, ending soonest first. */
-  async list(): Promise<ListingCard[]> {
+  async list(q?: string): Promise<ListingCard[]> {
     await this.tick();
+    const base = [PUBLIC_LISTING, { listingType: 'auction' as const }];
     const rows = await this.prisma.listing.findMany({
-      where: { AND: [PUBLIC_LISTING, { listingType: 'auction' }] },
+      where: { AND: [...base, ...(await this.listings.textFilter(q, base)).where] },
       include: cardInclude,
       orderBy: { auction: { endsAt: 'asc' } },
       take: 100,

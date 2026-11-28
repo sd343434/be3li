@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
@@ -42,8 +42,8 @@ export class AuctionsController {
 
   @Public()
   @Get('auctions')
-  list() {
-    return this.auctions.list();
+  list(@Query('q') q?: string) {
+    return this.auctions.list(typeof q === 'string' ? q.slice(0, 100) : undefined);
   }
 
   /** Public, but a signed-in viewer also learns where they stand. */

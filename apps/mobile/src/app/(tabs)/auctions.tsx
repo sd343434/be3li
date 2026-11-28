@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Image, Pressable, Text, TextInput, View } from 'react-native';
 import { AppText, colors, fonts, Icon, radius, space, useAuth, useI18n } from '@be3li/mobile-kit';
 import type { ListingCard as Card, MessageKey } from '@be3li/shared';
 import { Banners } from '../../features/Banners';
@@ -17,24 +17,32 @@ const SORTS: { id: Sort; label: MessageKey }[] = [
 
 /** «المزادات»: بنر الإدارة، ترتيب، وبعدها المزادات صفوف بدون إطار — صورة، عنوان، أعلى مزايدة، والعدّاد. */
 export default function Auctions() {
-  const { t } = useI18n();
+  const { t, rtl } = useI18n();
   const { api } = useAuth();
   const { price } = usePlatform();
   const router = useRouter();
   const [items, setItems] = useState<Card[] | null>(null);
   const [sort, setSort] = useState<Sort>('ending');
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+
+  // Search as the user types, after a short pause.
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(text.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [text]);
 
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
       void api.auctions
-        .list()
+        .list(q || undefined)
         .catch(() => [])
         .then((list) => !cancelled && setItems(list));
       return () => {
         cancelled = true;
       };
-    }, [api]),
+    }, [api, q]),
   );
 
   const sorted = useMemo(() => {
@@ -56,7 +64,11 @@ export default function Auctions() {
             <AppText style={{ fontFamily: fonts.heading, fontSize: 30, lineHeight: 40 }}>{t('auction.explore1')}</AppText>
             <AppText style={{ fontFamily: fonts.heading, fontSize: 30, lineHeight: 40, color: colors.auction }}>{t('auction.explore2')}</AppText>
           </View>
-          <Banners placement="auctions" />
+          <View style={{ marginHorizontal: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.lg, borderRadius: radius.button, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }}>
+            <Icon name="search" size={20} color={colors.muted} />
+            <TextInput testID="auction-search" accessibilityLabel={t('common.search')} placeholder={t('search.auctions')} placeholderTextColor={colors.mutedSoft} value={text} onChangeText={setText} returnKeyType="search" style={{ flex: 1, minHeight: 48, fontFamily: fonts.text, fontSize: 16, color: colors.ink, textAlign: rtl ? 'right' : 'left' }} />
+          </View>
+          {q ? null : <Banners placement="auctions" />}
           <View style={{ paddingHorizontal: space.lg }}>
             <Chips<Sort> testID="auction-sort" value={sort} onChange={setSort} options={SORTS.map((s) => ({ value: s.id, label: t(s.label) }))} />
           </View>
