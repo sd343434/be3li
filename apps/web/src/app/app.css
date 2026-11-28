@@ -169,7 +169,7 @@ main.container { padding-block: var(--space-lg) var(--space-xxl); min-height: 60
 .search .input { flex: 1; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-md); align-items: end; }
 .chips { display: flex; gap: var(--space-sm); overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
-.chip { flex: none; border: 1.5px solid var(--color-border); background: var(--color-surface, #fff); color: var(--color-ink); font: inherit; font-weight: 600; font-size: 0.9rem; padding: 8px 16px; min-height: 44px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.chip { flex: none; border: 1px solid var(--color-border); background: transparent; color: var(--color-ink); font: inherit; font-weight: 600; font-size: 0.9rem; padding: 8px 16px; min-height: 44px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .chip.grow { flex: 1; }
 .chip.is-on { background: var(--color-ink); border-color: var(--color-ink); color: #fff; }
 .chip.is-auction { border-color: var(--color-auction); color: var(--color-auction); background: #f3eeff; }

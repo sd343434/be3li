@@ -33,7 +33,10 @@ export function Chips<T extends string | null>({
           minHeight: touch.min,
           paddingHorizontal: space.lg,
           borderRadius: radius.pill,
-          backgroundColor: active ? colors.ink : colors.bg,
+          // No fill unless chosen: a thin outline keeps the tap target visible.
+          backgroundColor: active ? colors.ink : 'transparent',
+          borderWidth: 1,
+          borderColor: active ? colors.ink : colors.border,
           justifyContent: 'center',
         }}
       >
