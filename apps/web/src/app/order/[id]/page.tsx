@@ -132,7 +132,7 @@ export default function OrderPage() {
         {canPayRemaining ? (
           <>
             <PayMethod value={method} onChange={setMethod} amount={order.remainingAmount} />
-            <button type="button" className="btn btn-outline" data-testid="pay-remaining" disabled={busy} onClick={() => act(() => api.orders.payRemaining(id, method))}>{t('orders.payRemaining')} · {price(order.remainingAmount)}</button>
+            <button type="button" className="btn btn-outline" data-testid="pay-remaining" disabled={busy} onClick={() => act(() => api.orders.payRemaining(id, method))}>{t('orders.payRemaining', { amount: price(order.remainingAmount) })}</button>
           </>
         ) : null}
         {order.status === 'delivered' ? (
