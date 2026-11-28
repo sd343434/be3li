@@ -13,6 +13,8 @@ export default function CompaniesPage() {
   const { t, locale } = useI18n();
   const [companies, setCompanies] = useState<DeliveryCompanyDto[] | null>(null);
   const [adding, setAdding] = useState(false);
+  /** The company being edited, or null while adding a new one. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [apiKey, setApiKey] = useState<{ name: string; key: string } | null>(null);
   const [currency, setCurrency] = useState<string | null>(null);
@@ -48,11 +50,26 @@ export default function CompaniesPage() {
 
   const save = () =>
     act(async () => {
-      const created = await api.admin.createCompany({ ...form, webhookUrl: form.webhookUrl || undefined });
-      if (created.apiKey) setApiKey({ name: created.name, key: created.apiKey });
-      setAdding(false);
-      setForm(EMPTY);
+      if (editing) {
+        // The way a company works and its dispatcher are fixed when it is opened.
+        await api.admin.updateCompany(editing, { name: form.name, contactPhone: form.contactPhone, governorates: form.governorates, autoAssign: form.autoAssign, autoSameDay: form.autoSameDay, webhookUrl: form.webhookUrl });
+      } else {
+        const created = await api.admin.createCompany({ ...form, webhookUrl: form.webhookUrl || undefined });
+        if (created.apiKey) setApiKey({ name: created.name, key: created.apiKey });
+      }
+      close();
     });
+  const close = () => {
+    setAdding(false);
+    setEditing(null);
+    setForm(EMPTY);
+  };
+  const edit = (c: DeliveryCompanyDto) => {
+    setEditing(c.id);
+    setForm({ name: c.name, contactPhone: c.contactPhone, dispatcherPhone: c.dispatcherPhone ?? '', mode: c.mode, governorates: c.governorates, autoAssign: c.autoAssign, autoSameDay: c.autoSameDay, webhookUrl: c.webhookUrl ?? '' });
+    setAdding(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const toggleGov = (id: string) => setForm((f) => ({ ...f, governorates: f.governorates.includes(id) ? f.governorates.filter((g) => g !== id) : [...f.governorates, id] }));
   const money = (v: string) => formatPrice(v, currency, locale);
   const gov = (id: string) => { const g = GOVERNORATES.find((x) => x.id === id); return g ? (locale === 'ar' ? g.ar : g.en) : id; };
@@ -61,7 +78,7 @@ export default function CompaniesPage() {
     <AdminShell>
       <div className="pager">
         <h1>{t('admin.companies')}</h1>
-        <button type="button" className="btn btn-small btn-brand" data-testid="add-company" onClick={() => setAdding(!adding)}>{t(adding ? 'admin.cancel' : 'admin.addCompany')}</button>
+        <button type="button" className="btn btn-small btn-brand" data-testid="add-company" onClick={() => (adding ? close() : setAdding(true))}>{t(adding ? 'admin.cancel' : 'admin.addCompany')}</button>
       </div>
       <p className="muted">{t('admin.companiesNote')}</p>
       {error ? <div role="alert" className="notice notice-error">{t(error)}</div> : null}
@@ -73,14 +90,15 @@ export default function CompaniesPage() {
       ) : null}
 
       {adding ? (
-        <div className="cat-form stack">
+        <div className="cat-form stack" data-testid="company-form">
+          {editing ? <h2>{t('admin.editCompany')}</h2> : null}
           <div className="form-grid">
             <div className="field"><label htmlFor="c-name">{t('admin.companyName')}</label><input id="c-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
             <div className="field"><label htmlFor="c-phone">{t('admin.companyPhone')}</label><input id="c-phone" className="input ltr" inputMode="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} /></div>
-            <div className="field"><label htmlFor="c-dispatcher">{t('admin.dispatcherPhone')}</label><input id="c-dispatcher" className="input ltr" inputMode="tel" value={form.dispatcherPhone} onChange={(e) => setForm({ ...form, dispatcherPhone: e.target.value })} /></div>
+            <div className="field"><label htmlFor="c-dispatcher">{t('admin.dispatcherPhone')}</label><input id="c-dispatcher" className="input ltr" inputMode="tel" disabled={!!editing} value={form.dispatcherPhone} onChange={(e) => setForm({ ...form, dispatcherPhone: e.target.value })} /></div>
             <div className="field">
               <label htmlFor="c-mode">{t('admin.companyMode')}</label>
-              <select id="c-mode" className="input" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as DeliveryCompanyMode })}>
+              <select id="c-mode" className="input" disabled={!!editing} value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as DeliveryCompanyMode })}>
                 <option value="app">{t('admin.modeApp')}</option>
                 <option value="api">{t('admin.modeApi')}</option>
               </select>
@@ -145,6 +163,7 @@ export default function CompaniesPage() {
                     {c.mode === 'api' ? (
                       <button type="button" className="btn btn-small btn-outline" disabled={busy} onClick={() => window.confirm(t('admin.newApiKey')) && act(async () => setApiKey({ name: c.name, key: (await api.admin.rotateCompanyKey(c.id)).apiKey }))}>{t('admin.newApiKey')}</button>
                     ) : null}
+                    <button type="button" className="btn btn-small btn-outline" data-testid="edit-company" disabled={busy} onClick={() => edit(c)}>{t('admin.editCategory')}</button>
                     <button type="button" className="btn btn-small btn-outline" disabled={busy} onClick={() => act(() => api.admin.updateCompany(c.id, { isActive: !c.isActive }))}>{t(c.isActive ? 'admin.disable' : 'admin.enable')}</button>
                   </span>
                 </td>

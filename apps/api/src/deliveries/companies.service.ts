@@ -117,7 +117,13 @@ export class CompaniesService {
     const sent = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
     const data = this.check({ name: current.name, governorates: current.governorates, autoAssign: current.autoAssign, autoSameDay: current.autoSameDay, webhookUrl: current.webhookUrl ?? undefined, ...sent, mode: current.mode as 'app' | 'api' });
     // How a company works is fixed when it is opened.
-    return this.dto(await this.prisma.deliveryCompany.update({ where: { id }, data: { ...data, mode: current.mode, isActive: input.isActive ?? current.isActive } }));
+    let contactPhone = current.contactPhone;
+    if (input.contactPhone !== undefined) {
+      const phone = normalizePhone(input.contactPhone, this.env.defaultPhoneRegion);
+      if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
+      contactPhone = phone;
+    }
+    return this.dto(await this.prisma.deliveryCompany.update({ where: { id }, data: { ...data, contactPhone, mode: current.mode, isActive: input.isActive ?? current.isActive } }));
   }
 
   /** A new key replaces the old one at once. It is shown this one time. */

@@ -81,6 +81,17 @@ describe('Delivery companies', () => {
       await t.http().get('/admin/delivery-companies').set(dispatcher.auth).expect(403);
     });
 
+    it('can be edited later: name, phone, governorates and what it takes automatically — but not how it works', async () => {
+      const company = (await createCompany({ governorates: ['amman'] }).expect(201)).body;
+      const res = await t.http().patch(`/admin/delivery-companies/${company.id}`).set(admin.auth).send({ name: 'السريع إكسبرس', contactPhone: '0790000188', governorates: ['amman', 'irbid'], autoAssign: true, autoSameDay: true, mode: 'api' });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ name: 'السريع إكسبرس', contactPhone: '+962790000188', governorates: ['amman', 'irbid'], autoAssign: true, autoSameDay: true, mode: 'app' });
+      // Taking orders automatically needs governorates to take them from.
+      expect((await t.http().patch(`/admin/delivery-companies/${company.id}`).set(admin.auth).send({ governorates: [] }).expect(200)).body).toMatchObject({ autoAssign: false, autoSameDay: false });
+      expect((await t.http().patch(`/admin/delivery-companies/${company.id}`).set(admin.auth).send({ contactPhone: 'nope' })).body.code).toBe('phone_invalid');
+      await t.http().patch(`/admin/delivery-companies/${company.id}`).set(buyer.auth).send({ name: 'اختراق' }).expect(403);
+    });
+
     it('refuses bad details and a dispatcher phone that already has an account', async () => {
       expect((await createCompany({ name: 'x' })).status).toBe(400);
       expect((await createCompany({ governorates: ['atlantis'] })).body.code).toBe('company_invalid');
