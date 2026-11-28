@@ -161,7 +161,8 @@ async function main() {
   // ---- reels ----
   for (const [name, seller, main, sub, title, description, price] of REELS) {
     const s = sellers[seller];
-    const imageId = await upload(`${name}.jpg`, 'listing_image', s.token);
+    // A reel's cover is vertical, like the video.
+    const imageId = await upload(`${name}-reel-cover.jpg`, 'listing_image', s.token);
     const videoId = await upload(`${name}.mp4`, 'listing_video', s.token, 'video/mp4');
     await call('POST', '/listings', { listingType: 'reel', categoryId: category(main, sub), market: 'new', title, description, price: String(price), city: s.place.city, quantity: 10, imageIds: [imageId], videoId }, s.token);
   }

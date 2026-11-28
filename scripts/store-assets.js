@@ -23,7 +23,14 @@ const LOGO = (h, ink, accent) => `<span style="display:inline-flex;align-items:c
   const find = (t) => listings.find((l) => l.title.includes(t));
   const snap = async (name, wait = 1500) => { await p.waitForTimeout(wait); await p.screenshot({ path: `${RAW}/${name}.png` }); };
   await p.goto(APP + '/'); await p.getByTestId('listing-card').first().waitFor(); await p.getByTestId('category-chip').filter({ hasText: 'إلكترونيات' }).click(); await snap('home', 2200);
-  await p.goto(APP + '/reels'); await p.getByTestId('reel').first().waitFor(); await snap('reels', 1200);
+  await p.goto(APP + '/reels'); await p.getByTestId('reel').first().waitFor(); await p.waitForTimeout(800);
+  // The handbag reel is third in the feed: swipe to it.
+  for (let i = 0; i < 4; i++) {
+    const current = await p.evaluate(() => [...document.querySelectorAll('[data-testid="reel"]')].find((el) => { const r = el.getBoundingClientRect(); return r.top > -50 && r.top < 50; })?.querySelector('[data-testid="reel-title"]')?.textContent ?? '');
+    if (current.includes('شنطة')) break;
+    await p.mouse.move(195, 400); await p.mouse.wheel(0, 775); await p.waitForTimeout(1100);
+  }
+  await snap('reels', 1200);
   await p.goto(APP + '/auctions'); await p.getByTestId('auction-row').first().waitFor(); await snap('auctions', 1800);
   await p.getByTestId('auction-row').first().click(); await p.getByTestId('auction-panel').waitFor(); await p.mouse.wheel(0, 330); await snap('auction', 1500);
   await p.goto(`${APP}/listing/${find('سماعات').id}`); await p.getByTestId('listing-price').waitFor(); await snap('product', 1800);
@@ -47,14 +54,15 @@ const LOGO = (h, ink, accent) => `<span style="display:inline-flex;align-items:c
     const phoneW = W * 0.74, phoneH = phoneW * (844 / 390);
     return `<html><head><style>${FONTS}*{box-sizing:border-box;margin:0}body{width:${W}px;height:${H}px;background:${bg};font-family:Readex;overflow:hidden;position:relative}</style></head><body>
       <div dir="rtl" style="padding:${H * 0.055}px ${pad}px 0;text-align:center;color:${fg}">
-        <div style="font-weight:700;font-size:${titleSize}px;line-height:1.35">${title}</div>
+        <div id="title" style="font-weight:700;font-size:${titleSize}px;line-height:1.35;white-space:nowrap">${title}</div>
         <div style="font-weight:400;font-size:${subSize}px;line-height:1.6;opacity:.88;margin-top:${W * 0.012}px">${sub}</div>
       </div>
       <div style="position:absolute;left:${(W - phoneW) / 2}px;top:${H * 0.215}px;width:${phoneW}px;height:${phoneH}px;border-radius:${phoneW * 0.105}px;background:#0B0F19;padding:${phoneW * 0.022}px;box-shadow:0 ${W * 0.03}px ${W * 0.09}px rgba(0,0,0,.28)">
         <img src="${img(shot)}" style="width:100%;height:100%;object-fit:cover;object-position:top;border-radius:${phoneW * 0.085}px;display:block"/>
-      </div></body></html>`;
+      </div>
+      <script>document.fonts.ready.then(()=>{const t=document.getElementById('title');let s=parseFloat(t.style.fontSize);while(t.scrollWidth>t.clientWidth&&s>20){s-=2;t.style.fontSize=s+'px';}document.body.dataset.ready='1';});</script></body></html>`;
   };
-  const render = async (W, H, html, path) => { const pg = await browser.newPage({ viewport: { width: W, height: H } }); await pg.setContent(html); await pg.waitForTimeout(300); await pg.screenshot({ path }); await pg.close(); };
+  const render = async (W, H, html, path) => { const pg = await browser.newPage({ viewport: { width: W, height: H } }); await pg.setContent(html); if (html.includes('id="title"')) await pg.waitForSelector('body[data-ready]'); await pg.waitForTimeout(300); await pg.screenshot({ path }); await pg.close(); };
   for (const [i, s] of SHOTS.entries()) {
     const n = String(i + 1).padStart(2, '0');
     await render(1290, 2796, frame(1290, 2796, s), `${OUT}/app-store/iphone-6.9-${n}-${s[0]}.png`);
