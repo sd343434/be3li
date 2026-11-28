@@ -20,9 +20,12 @@ function Stop({ label, place }: { label: string; place: Place }) {
       <AppText style={{ fontFamily: fonts.button, fontSize: 15 }}>{place.name}</AppText>
       <AppText variant="muted" style={{ fontSize: 14 }}>{place.address}</AppText>
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: 4 }}>
-        <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`)} style={link}>
-          <AppText style={{ fontFamily: fonts.button, fontSize: 13 }}>{t('delivery.openMap')}</AppText>
-        </Pressable>
+        {/* The company warehouse is an address only, with no pin. */}
+        {place.lat === 0 && place.lng === 0 ? null : (
+          <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`)} style={link}>
+            <AppText style={{ fontFamily: fonts.button, fontSize: 13 }}>{t('delivery.openMap')}</AppText>
+          </Pressable>
+        )}
         <Pressable accessibilityRole="link" onPress={() => Linking.openURL(`tel:${place.phone}`)} style={link}>
           <AppText style={{ fontFamily: fonts.button, fontSize: 13 }}>{`${t('delivery.call')} ⁦${place.phone}⁩`}</AppText>
         </Pressable>
@@ -77,37 +80,55 @@ function TaskCard({ task, money, onChanged }: { task: DeliveryTask; money(v: str
 
   const cash = Number(task.cashToCollect) > 0;
   const done = task.status === 'delivered';
+  // A company task in two legs: this driver does one of them, to or from the warehouse.
+  const leg = task.stage;
+  const statusText =
+    task.status === 'offered' ? t('courier.newTask')
+    : leg === 'pickup' && task.status === 'picked_up' ? t('courier.toWarehouse')
+    : leg === 'delivery' && task.status === 'accepted' ? t('courier.fromWarehouse')
+    : t(`courier.taskStatus.${task.status}`);
 
   return (
     <View testID="task" style={{ borderRadius: radius.card, borderWidth: 1.5, borderColor: task.status === 'offered' ? colors.brand : colors.border, padding: space.lg, gap: space.md, opacity: done ? 0.7 : 1 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
         <AppText style={{ fontFamily: fonts.heading, fontSize: 16 }}>{t('orders.number', { number: task.orderNumber })}</AppText>
-        <View style={{ backgroundColor: task.speed === 'same_day' ? colors.brand : colors.bg, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 }}>
-          <AppText style={{ fontFamily: fonts.button, fontSize: 12, lineHeight: 18 }}>{t(`speed.${task.speed}`)}</AppText>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {leg ? (
+            <View testID="task-leg" style={{ backgroundColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 }}>
+              <AppText style={{ fontFamily: fonts.button, fontSize: 12, lineHeight: 18, color: colors.white }}>{t(leg === 'pickup' ? 'courier.legPickup' : 'courier.legDelivery')}</AppText>
+            </View>
+          ) : null}
+          <View style={{ backgroundColor: task.speed === 'same_day' ? colors.brand : colors.bg, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 }}>
+            <AppText style={{ fontFamily: fonts.button, fontSize: 12, lineHeight: 18 }}>{t(`speed.${task.speed}`)}</AppText>
+          </View>
         </View>
       </View>
       <AppText testID="task-status" style={{ fontFamily: fonts.button, fontSize: 14, color: done ? colors.usedText : colors.deliveryText }}>
-        {task.status === 'offered' ? t('courier.newTask') : t(`courier.taskStatus.${task.status}`)}
+        {statusText}
       </AppText>
       <AppText variant="muted" style={{ fontSize: 14 }}>{task.itemsSummary}</AppText>
 
       {done ? null : (
         <>
-          <Stop label={t('courier.pickup')} place={task.pickup} />
-          <Stop label={t('courier.dropoff')} place={task.dropoff} />
+          <Stop label={t(leg === 'delivery' ? 'courier.warehousePick' : 'courier.pickup')} place={task.pickup} />
+          <Stop label={t(leg === 'pickup' ? 'courier.warehouseDrop' : 'courier.dropoff')} place={task.dropoff} />
         </>
       )}
 
       <View style={{ backgroundColor: colors.bg, borderRadius: radius.button, padding: space.md, gap: 4 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <AppText variant="muted" style={{ fontSize: 14 }}>{cash ? t('courier.collectCash') : t('courier.paidOnline')}</AppText>
-          {cash ? <AppText testID="task-cash" style={{ fontFamily: fonts.heading, fontSize: 15 }}>{money(task.cashToCollect)}</AppText> : null}
-        </View>
+        {/* The pickup driver never meets the buyer, so there is nothing to say about cash. */}
+        {leg === 'pickup' ? null : (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <AppText variant="muted" style={{ fontSize: 14 }}>{cash ? t('courier.collectCash') : t('courier.paidOnline')}</AppText>
+            {cash ? <AppText testID="task-cash" style={{ fontFamily: fonts.heading, fontSize: 15 }}>{money(task.cashToCollect)}</AppText> : null}
+          </View>
+        )}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <AppText variant="muted" style={{ fontSize: 14 }}>{t('courier.earn')}</AppText>
           <AppText style={{ fontFamily: fonts.heading, fontSize: 15, color: colors.brandText }}>{money(task.courierEarning)}</AppText>
         </View>
       </View>
+      {leg === 'pickup' && task.status === 'picked_up' ? <AppText testID="warehouse-hint" variant="muted" style={{ fontSize: 13, lineHeight: 20 }}>{t('courier.toWarehouseHint')}</AppText> : null}
 
       {error ? <Notice text={t(error)} /> : null}
 
@@ -121,8 +142,8 @@ function TaskCard({ task, money, onChanged }: { task: DeliveryTask; money(v: str
           </View>
         </View>
       ) : null}
-      {task.status === 'accepted' ? <Button testID="step" label={t('courier.stepPickedUp')} loading={busy} onPress={() => run(() => api.courier.pickedUp(task.id))} /> : null}
-      {task.status === 'picked_up' ? <Button testID="step" label={t('courier.stepOnTheWay')} loading={busy} onPress={() => run(() => api.courier.onTheWay(task.id))} /> : null}
+      {task.status === 'accepted' ? <Button testID="step" label={t(leg === 'delivery' ? 'courier.stepFromWarehouse' : 'courier.stepPickedUp')} loading={busy} onPress={() => run(() => api.courier.pickedUp(task.id))} /> : null}
+      {task.status === 'picked_up' && leg !== 'pickup' ? <Button testID="step" label={t('courier.stepOnTheWay')} loading={busy} onPress={() => run(() => api.courier.onTheWay(task.id))} /> : null}
       {task.status === 'out_for_delivery' ? (
         <View style={{ gap: space.md }}>
           <AppText variant="label" style={{ fontSize: 15 }}>{t('courier.proof')}</AppText>

@@ -7,7 +7,7 @@ import { CurrentUser, Public, Roles } from '../auth/decorators';
 import { CompaniesService } from './companies.service';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
-const STATUSES = ['open', 'unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery', 'delivered', 'cancelled'];
+const STATUSES = ['open', 'unassigned', 'offered', 'accepted', 'picked_up', 'at_warehouse', 'out_for_delivery', 'delivered', 'cancelled'];
 
 class CompanyDto {
   @IsOptional() @IsString() @trim() @Length(2, 60)
@@ -34,6 +34,9 @@ class CompanyDto {
   @IsOptional() @IsString() @trim() @MaxLength(300)
   webhookUrl?: string;
 
+  @IsOptional() @IsString() @trim() @MaxLength(200)
+  warehouseAddress?: string;
+
   @IsOptional() @IsBoolean()
   isActive?: boolean;
 }
@@ -49,6 +52,16 @@ class DispatcherDto {
 class AssignCompanyDto {
   @IsUUID()
   companyId!: string;
+}
+
+class DriverKindDto {
+  @IsIn(['pickup', 'delivery', 'both'])
+  driverKind!: 'pickup' | 'delivery' | 'both';
+}
+
+class WarehouseDto {
+  @IsString() @trim() @MaxLength(200)
+  warehouseAddress!: string;
 }
 
 class AssignCourierDto {
@@ -68,6 +81,9 @@ class DriverDto {
 
   @IsString() @trim() @Length(2, 20)
   vehiclePlate!: string;
+
+  @IsOptional() @IsIn(['pickup', 'delivery', 'both'])
+  driverKind?: 'pickup' | 'delivery' | 'both';
 
   @IsUUID()
   idDocumentId!: string;
@@ -181,6 +197,27 @@ export class CompaniesController {
   @HttpCode(200)
   assignToCourier(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignCourierDto) {
     return this.companies.assignToCourier(user, id, dto.courierId);
+  }
+
+  @Roles('dispatcher')
+  @Post('company/deliveries/:id/receive')
+  @HttpCode(200)
+  receive(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    return this.companies.receiveAtWarehouse(user, id);
+  }
+
+  @Roles('dispatcher')
+  @Post('company/couriers/:id/kind')
+  @HttpCode(200)
+  setDriverKind(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DriverKindDto) {
+    return this.companies.setDriverKind(user, id, dto.driverKind);
+  }
+
+  @Roles('dispatcher')
+  @Post('company/warehouse')
+  @HttpCode(200)
+  setWarehouse(@CurrentUser() user: User, @Body() dto: WarehouseDto) {
+    return this.companies.setWarehouse(user, dto.warehouseAddress);
   }
 
   // ---- partner API: a company's own system, identified by its key ----

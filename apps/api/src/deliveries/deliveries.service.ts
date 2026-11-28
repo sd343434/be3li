@@ -7,6 +7,7 @@ import type {
   CourierInput,
   DeliveryStatus,
   DeliveryTask,
+  DriverKind,
   OrderDelivery,
   Place,
   UploadRef,
@@ -25,7 +26,7 @@ export type FullDelivery = Delivery & {
 };
 
 export const taskInclude = { order: { include: { items: true, buyer: true, seller: true } }, courier: true, company: true };
-const OPEN: DeliveryStatus[] = ['unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery'];
+const OPEN: DeliveryStatus[] = ['unassigned', 'offered', 'accepted', 'picked_up', 'at_warehouse', 'out_for_delivery'];
 const wrongState = () => new ApiError(409, 'delivery_state_invalid', 'The task is not in a state that allows this');
 const notFound = () => new ApiError(404, 'not_found', 'Task not found');
 const startOfToday = () => {
@@ -41,6 +42,7 @@ function courierDto(user: User, profile: CourierProfile): Courier {
     name: user.name,
     isActive: user.isActive,
     companyName: profile.companyName,
+    driverKind: profile.driverKind as DriverKind,
     vehicleType: profile.vehicleType,
     vehiclePlate: profile.vehiclePlate,
     isAvailable: profile.isAvailable,
@@ -60,6 +62,7 @@ export function taskDto(d: FullDelivery): DeliveryTask {
     orderId: d.orderId,
     orderNumber: d.order.number,
     status: d.status,
+    stage: d.stage as DeliveryTask['stage'],
     speed: d.order.deliverySpeed === 'same_day' ? 'same_day' : 'next_day',
     pickup: place(pickup.lat ?? 0, pickup.lng ?? 0, pickup.address ?? '', d.order.seller.businessName ?? d.order.seller.name ?? '', d.order.seller.phone),
     dropoff: place(address.lat, address.lng, `${address.city} · ${address.details}`, d.order.buyer.name ?? '', address.phone),
@@ -74,6 +77,18 @@ export function taskDto(d: FullDelivery): DeliveryTask {
     createdAt: d.createdAt.toISOString(),
     deliveredAt: d.deliveredAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * The task as the driver carrying it sees it. On a two-leg task the other end
+ * of the driver's trip is the company's warehouse: the pickup driver never
+ * meets the buyer (and collects no cash), the delivery driver never meets the seller.
+ */
+export function driverTask(d: FullDelivery): DeliveryTask {
+  const task = taskDto(d);
+  if (!d.stage || !d.company) return task;
+  const warehouse: Place = { lat: 0, lng: 0, address: d.company.warehouseAddress ?? '', name: d.company.name, phone: d.company.contactPhone };
+  return d.stage === 'pickup' ? { ...task, dropoff: warehouse, cashToCollect: '0.000' } : { ...task, pickup: warehouse };
 }
 
 @Injectable()
@@ -127,7 +142,7 @@ export class DeliveriesService {
         cashInHand: (await this.cashInHand(courier.id)).toFixed(3),
       },
       // An open same-day task looks like any other offer to the courier.
-      tasks: [...open.map((d) => ({ ...taskDto(d), status: 'offered' as const })), ...tasks.sort((a, b) => rank[a.status] - rank[b.status]).map(taskDto)],
+      tasks: [...open.map((d) => ({ ...taskDto(d), status: 'offered' as const })), ...tasks.sort((a, b) => rank[a.status] - rank[b.status]).map(driverTask)],
     };
   }
 
@@ -178,7 +193,7 @@ export class DeliveriesService {
     await this.mine(courier, id);
     const moved = await this.prisma.delivery.updateMany({ where: { id, courierId: courier.id, status: 'offered' }, data: { status: 'accepted' } });
     if (moved.count === 0) throw wrongState();
-    return taskDto(await this.load(id));
+    return driverTask(await this.load(id));
   }
 
   /** Turning a task down sends it on to the next courier (or back to the admin team). */
@@ -188,10 +203,11 @@ export class DeliveriesService {
       await this.prisma.delivery.updateMany({ where: { id, broadcast: true, status: 'unassigned' }, data: { rejectedBy: { push: courier.id } } });
       return;
     }
-    await this.mine(courier, id);
+    const delivery = await this.mine(courier, id);
     const moved = await this.prisma.delivery.updateMany({
       where: { id, courierId: courier.id, status: 'offered' },
-      data: { status: 'unassigned', courierId: null, rejectedBy: { push: courier.id } },
+      // A delivery driver who says no leaves the goods where they are: at the warehouse.
+      data: { status: delivery.stage === 'delivery' ? 'at_warehouse' : 'unassigned', courierId: null, rejectedBy: { push: courier.id } },
     });
     if (moved.count === 0) throw wrongState();
     await this.dispatch.dispatch(id);
@@ -199,12 +215,19 @@ export class DeliveriesService {
 
   private async step(courier: User, id: string, from: DeliveryStatus, to: 'picked_up' | 'out_for_delivery'): Promise<DeliveryTask> {
     const delivery = await this.mine(courier, id);
+    // Two legs: the pickup driver stops at the warehouse, and the delivery
+    // driver's "collected" (from the warehouse) is the start of the way to the buyer.
+    if (delivery.stage === 'pickup' && to === 'out_for_delivery') throw wrongState();
+    if (delivery.stage === 'delivery') {
+      if (to !== 'picked_up') throw wrongState();
+      to = 'out_for_delivery';
+    }
     await this.prisma.$transaction(async (tx) => {
       const moved = await tx.delivery.updateMany({ where: { id, courierId: courier.id, status: from }, data: { status: to } });
       if (moved.count === 0) throw wrongState();
       await this.orders.deliveryStep(tx, delivery.orderId, to, courier.id);
     });
-    return taskDto(await this.load(id));
+    return driverTask(await this.load(id));
   }
 
   pickedUp(courier: User, id: string) {
@@ -230,7 +253,7 @@ export class DeliveriesService {
       const cash = await this.orders.deliveryStep(tx, delivery.orderId, 'delivered', courier.id);
       await tx.delivery.update({ where: { id }, data: { cashCollected: cash } });
     });
-    return taskDto(await this.load(id));
+    return driverTask(await this.load(id));
   }
 
   // ---------- the buyer ----------
@@ -305,6 +328,7 @@ export class DeliveriesService {
           create: {
             companyName: company?.name ?? (input.companyName?.trim() || null),
             companyId: company?.id,
+            driverKind: company ? (input.driverKind ?? 'both') : 'both',
             vehicleType: input.vehicleType,
             vehiclePlate: input.vehiclePlate,
             idDocumentId: input.idDocumentId,
@@ -339,6 +363,17 @@ export class DeliveriesService {
   async assign(deliveryId: string, courierId: string): Promise<DeliveryTask> {
     const delivery = await this.prisma.delivery.findUnique({ where: { id: deliveryId } });
     if (!delivery) throw notFound();
+    if (delivery.stage) {
+      const profile = await this.prisma.courierProfile.findUnique({ where: { userId: courierId } });
+      if (profile?.companyId !== delivery.companyId) {
+        // Taking a company's task for someone else: possible only before its driver collected the goods,
+        // and from then on it is an ordinary one-driver task.
+        if (delivery.status === 'at_warehouse' || delivery.stage === 'delivery') throw wrongState();
+        await this.dispatch.offer(delivery, courierId);
+        await this.prisma.delivery.update({ where: { id: deliveryId }, data: { stage: null, companyId: null } });
+        return taskDto(await this.load(deliveryId));
+      }
+    }
     await this.dispatch.offer(delivery, courierId);
     return taskDto(await this.load(deliveryId));
   }

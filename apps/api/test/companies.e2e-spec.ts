@@ -43,8 +43,8 @@ describe('Delivery companies', () => {
     return { company, dispatcher };
   };
   /** A driver the dispatcher added and the admin team switched on, signed in to the courier app. */
-  const driver = async (dispatcher: Actor, phone: string) => {
-    const created = (await t.http().post('/company/couriers').set(dispatcher.auth).send({ phone, name: 'سائق الشركة', vehicleType: 'فان', vehiclePlate: '20-11111', idDocumentId: await doc(dispatcher), licenseDocumentId: await doc(dispatcher) }).expect(201)).body;
+  const driver = async (dispatcher: Actor, phone: string, driverKind?: 'pickup' | 'delivery' | 'both') => {
+    const created = (await t.http().post('/company/couriers').set(dispatcher.auth).send({ phone, name: 'سائق الشركة', vehicleType: 'فان', vehiclePlate: '20-11111', driverKind, idDocumentId: await doc(dispatcher), licenseDocumentId: await doc(dispatcher) }).expect(201)).body;
     await t.http().patch(`/admin/users/${created.id}`).set(admin.auth).send({ isActive: true }).expect(200);
     return { id: created.id as string, actor: await t.user(phone, 'courier') };
   };
@@ -140,35 +140,100 @@ describe('Delivery companies', () => {
       expect((await t.http().get('/company/couriers').set(dispatcher.auth).expect(200)).body).toHaveLength(1);
     });
 
-    it('carries a task from the admin team, through the dispatcher, to a driver and on to the buyer', async () => {
+    it('carries a task in two legs: a pickup driver to the warehouse, then a delivery driver to the buyer', async () => {
       const { company, dispatcher } = await appCompany();
-      const d = await driver(dispatcher, '+962790000190');
+      await t.http().post('/company/warehouse').set(dispatcher.auth).send({ warehouseAddress: 'ماركا، شارع الصناعة 4' }).expect(200);
+      const fetcher = await driver(dispatcher, '+962790000191', 'pickup');
+      const d = await driver(dispatcher, '+962790000190', 'delivery');
       const { orderId, taskId } = await readyOrder();
 
       const handed = await toCompany(taskId, company.id);
       expect(handed.status).toBe(200);
-      expect(handed.body).toMatchObject({ status: 'unassigned', company: { name: 'السريع للتوصيل' }, courier: null });
-      // The dispatcher sees it and gives it to a driver.
+      expect(handed.body).toMatchObject({ status: 'unassigned', stage: 'pickup', company: { name: 'السريع للتوصيل' }, courier: null });
       expect((await t.http().get('/company/deliveries').set(dispatcher.auth).expect(200)).body).toHaveLength(1);
-      await t.http().post(`/company/deliveries/${taskId}/assign`).set(dispatcher.auth).send({ courierId: d.id }).expect(200);
+      const assign = (courierId: string) => t.http().post(`/company/deliveries/${taskId}/assign`).set(dispatcher.auth).send({ courierId });
+      const as = (who: Actor) => (action: string, body: object = {}) => t.http().post(`/courier/tasks/${taskId}/${action}`).set(who.auth).send(body);
+      const home = async (who: Actor) => (await t.http().get('/courier/home').set(who.auth).expect(200)).body.tasks;
 
-      const act = (action: string, body: object = {}) => t.http().post(`/courier/tasks/${taskId}/${action}`).set(d.actor.auth).send(body);
+      // Leg one needs a pickup driver.
+      expect((await assign(d.id)).body.code).toBe('driver_kind_mismatch');
+      // The warehouse cannot receive what nobody collected yet.
+      expect((await t.http().post(`/company/deliveries/${taskId}/receive`).set(dispatcher.auth)).body.code).toBe('delivery_state_invalid');
+      await assign(fetcher.id).expect(200);
+      // The pickup driver's trip ends at the warehouse, and involves no cash.
+      const first = (await home(fetcher.actor))[0];
+      expect(first).toMatchObject({ stage: 'pickup', cashToCollect: '0.000', dropoff: { name: 'السريع للتوصيل', address: 'ماركا، شارع الصناعة 4' } });
+      expect(first.pickup.name).toBe('متجر النور');
+      await as(fetcher.actor)('accept').expect(200);
+      await as(fetcher.actor)('picked-up').expect(200);
+      expect(await orderStatus(orderId)).toBe('picked_up');
+      // …they do not go on to the buyer.
+      expect((await as(fetcher.actor)('out-for-delivery')).body.code).toBe('delivery_state_invalid');
+      // A delivery driver cannot be assigned before the goods are in.
+      expect((await assign(d.id)).body.code).toBe('driver_kind_mismatch');
+
+      // The dispatcher confirms the goods arrived: the pickup driver is done, the buyer is told.
+      await t.http().post(`/company/deliveries/${taskId}/receive`).set(buyer.auth).expect(403);
+      const received = (await t.http().post(`/company/deliveries/${taskId}/receive`).set(dispatcher.auth).expect(200)).body;
+      expect(received).toMatchObject({ status: 'at_warehouse', stage: 'delivery', courier: null });
+      expect(await home(fetcher.actor)).toHaveLength(0);
+      expect((await t.http().get(`/orders/${orderId}/delivery`).set(buyer.auth).expect(200)).body).toMatchObject({ status: 'at_warehouse', courier: null });
+      expect(await t.prisma.notification.count({ where: { userId: buyer.id, type: 'order_at_warehouse' } })).toBe(1);
+      expect((await t.http().get('/company').set(dispatcher.auth).expect(200)).body.openTasks).toBe(1);
+
+      // Leg two needs a delivery driver; one who declines leaves the goods at the warehouse.
+      expect((await assign(fetcher.id)).body.code).toBe('driver_kind_mismatch');
+      await assign(d.id).expect(200);
+      expect((await home(d.actor))[0]).toMatchObject({ stage: 'delivery', status: 'offered', pickup: { name: 'السريع للتوصيل', address: 'ماركا، شارع الصناعة 4' } });
+      await as(d.actor)('reject').expect(204);
+      expect((await t.prisma.delivery.findUniqueOrThrow({ where: { id: taskId } })).status).toBe('at_warehouse');
+      await assign(d.id).expect(200);
+      const act = as(d.actor);
       await act('accept').expect(200);
-      await act('picked-up').expect(200);
-      await act('out-for-delivery').expect(200);
+      // Collecting from the warehouse puts the order on its way.
+      expect((await act('picked-up').expect(200)).body.status).toBe('out_for_delivery');
+      expect(await orderStatus(orderId)).toBe('out_for_delivery');
       await act('deliver', { code: await code(orderId), proofUploadId: await proof(d.actor) }).expect(200);
       expect(await orderStatus(orderId)).toBe('delivered');
+      expect(await t.prisma.delivery.findUniqueOrThrow({ where: { id: taskId } })).toMatchObject({ pickupCourierId: fetcher.id, courierId: d.id });
 
       // The company's account: one delivery, its fee owed, the cash its driver holds.
       const mine = (await t.http().get('/company').set(dispatcher.auth).expect(200)).body;
-      expect(mine).toMatchObject({ delivered: 1, openTasks: 0, drivers: 1 });
+      expect(mine).toMatchObject({ delivered: 1, openTasks: 0, drivers: 2 });
       expect(Number(mine.earningsDue)).toBeGreaterThan(0);
       expect(mine.cashInHand).toBe((await t.prisma.delivery.findUniqueOrThrow({ where: { id: taskId } })).cashCollected.toFixed(3));
       // …and per driver, as before.
-      expect((await t.http().get('/company/couriers').set(dispatcher.auth).expect(200)).body[0].cashInHand).toBe(mine.cashInHand);
+      const people = (await t.http().get('/company/couriers').set(dispatcher.auth).expect(200)).body;
+      expect(people.find((c: { id: string }) => c.id === d.id)).toMatchObject({ cashInHand: mine.cashInHand, driverKind: 'delivery' });
+      expect(people.find((c: { id: string }) => c.id === fetcher.id)).toMatchObject({ cashInHand: '0.000', driverKind: 'pickup' });
       // The admin team settles with the company as a whole.
       const settled = (await t.http().post(`/admin/delivery-companies/${company.id}/settle`).set(admin.auth).expect(200)).body;
       expect(settled).toMatchObject({ earningsDue: '0.000', cashInHand: '0.000', delivered: 1 });
+    });
+
+    it('lets one driver who does both carry both legs, and the dispatcher change what a driver does', async () => {
+      const { company, dispatcher } = await appCompany();
+      const d = await driver(dispatcher, '+962790000190'); // both, by default
+      const { orderId, taskId } = await readyOrder();
+      await toCompany(taskId, company.id).expect(200);
+      const assign = () => t.http().post(`/company/deliveries/${taskId}/assign`).set(dispatcher.auth).send({ courierId: d.id });
+      const act = (action: string, body: object = {}) => t.http().post(`/courier/tasks/${taskId}/${action}`).set(d.actor.auth).send(body);
+      await assign().expect(200);
+      await act('accept').expect(200);
+      await act('picked-up').expect(200);
+      await t.http().post(`/company/deliveries/${taskId}/receive`).set(dispatcher.auth).expect(200);
+
+      // Now only a pickup driver: no longer right for the second leg, until changed back.
+      expect((await t.http().post(`/company/couriers/${d.id}/kind`).set(dispatcher.auth).send({ driverKind: 'pickup' }).expect(200)).body.driverKind).toBe('pickup');
+      expect((await assign()).body.code).toBe('driver_kind_mismatch');
+      await t.http().post(`/company/couriers/${d.id}/kind`).set(dispatcher.auth).send({ driverKind: 'nope' }).expect(400);
+      await t.http().post(`/company/couriers/${d.id}/kind`).set(buyer.auth).send({ driverKind: 'both' }).expect(403);
+      await t.http().post(`/company/couriers/${d.id}/kind`).set(dispatcher.auth).send({ driverKind: 'both' }).expect(200);
+      await assign().expect(200);
+      await act('accept').expect(200);
+      await act('picked-up').expect(200);
+      await act('deliver', { code: await code(orderId), proofUploadId: await proof(d.actor) }).expect(200);
+      expect(await orderStatus(orderId)).toBe('delivered');
     });
 
     it('keeps each company to its own tasks and its own drivers', async () => {

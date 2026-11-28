@@ -29,6 +29,7 @@ import type {
   DeliverySpeed,
   DeliveryStatus,
   DeliveryTask,
+  DriverKind,
   OrderDelivery,
   Address,
   AddressInput,
@@ -397,6 +398,10 @@ export function createApiClient(options: ApiClientOptions) {
       couriers: () => authed<AdminCourier[]>('/company/couriers'),
       addCourier: (input: CourierInput) => post<AdminCourier>('/company/couriers', input),
       assign: (deliveryId: string, courierId: string) => post<DeliveryTask>(`/company/deliveries/${deliveryId}/assign`, { courierId }),
+      /** The goods reached the warehouse: the task now waits for a delivery driver. */
+      receive: (deliveryId: string) => post<DeliveryTask>(`/company/deliveries/${deliveryId}/receive`),
+      setDriverKind: (courierId: string, driverKind: DriverKind) => post<AdminCourier>(`/company/couriers/${courierId}/kind`, { driverKind }),
+      setWarehouse: (warehouseAddress: string) => post<DeliveryCompanyDto>('/company/warehouse', { warehouseAddress }),
     },
 
     /** The courier app. */

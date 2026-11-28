@@ -59,7 +59,7 @@ class AssignDto {
 }
 
 class ListDto {
-  @IsOptional() @IsIn(['open', 'unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery', 'delivered', 'cancelled'])
+  @IsOptional() @IsIn(['open', 'unassigned', 'offered', 'accepted', 'picked_up', 'at_warehouse', 'out_for_delivery', 'delivered', 'cancelled'])
   status?: DeliveryStatus | 'open';
 }
 

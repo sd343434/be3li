@@ -96,7 +96,7 @@ export class DispatchService implements DeliveryProvider {
     await this.prisma.$transaction(async (tx) => {
       // Only a task nobody has accepted yet can be (re)offered.
       const moved = await tx.delivery.updateMany({
-        where: { id: delivery.id, status: { in: ['unassigned', 'offered'] } },
+        where: { id: delivery.id, status: { in: ['unassigned', 'offered', 'at_warehouse'] } },
         data: { status: 'offered', courierId },
       });
       if (moved.count === 0) throw new ApiError(409, 'delivery_state_invalid', 'This task is already with a courier');
@@ -113,10 +113,14 @@ export class DispatchService implements DeliveryProvider {
   async handToCompany(deliveryId: string, companyId: string): Promise<void> {
     const company = await this.prisma.deliveryCompany.findFirst({ where: { id: companyId, isActive: true }, include: { dispatchers: true } });
     if (!company) throw new ApiError(400, 'company_invalid', 'Choose an active delivery company');
+    const current = await this.prisma.delivery.findUnique({ where: { id: deliveryId }, include: { order: true } });
+    // A company with drivers on the app moves next-day orders in two legs through its warehouse;
+    // same-day orders go straight from the seller to the buyer with one driver.
+    const stage = company.mode === 'app' && current?.order.deliverySpeed !== 'same_day' ? 'pickup' : null;
     const order = await this.prisma.$transaction(async (tx) => {
       const moved = await tx.delivery.updateMany({
         where: { id: deliveryId, status: { in: ['unassigned', 'offered'] } },
-        data: { status: 'unassigned', companyId, courierId: null, broadcast: false, externalDriverName: null, externalDriverPhone: null },
+        data: { status: 'unassigned', stage, companyId, courierId: null, broadcast: false, externalDriverName: null, externalDriverPhone: null },
       });
       if (moved.count === 0) throw new ApiError(409, 'delivery_state_invalid', 'This task is already with a courier');
       const delivery = await tx.delivery.findUniqueOrThrow({ where: { id: deliveryId }, include: { order: true } });

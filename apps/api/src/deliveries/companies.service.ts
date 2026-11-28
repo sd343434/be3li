@@ -1,13 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type DeliveryCompany, type User } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
-import type { AdminCourier, CourierInput, DeliveryCompanyDto, DeliveryCompanyInput, DeliveryStatus, DeliveryTask, PartnerDelivery, PartnerStatus } from '@be3li/shared';
+import type { AdminCourier, CourierInput, DriverKind, DeliveryCompanyDto, DeliveryCompanyInput, DeliveryStatus, DeliveryTask, PartnerDelivery, PartnerStatus } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { GOVERNORATE_IDS } from '../common/governorates';
 import { normalizePhone } from '../common/phone';
 import { ENV, type Env } from '../config/env';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { DeliveriesService, taskDto, taskInclude } from './deliveries.service';
 import { DispatchService } from './dispatch.service';
 
@@ -29,6 +30,7 @@ export class CompaniesService {
     private readonly deliveries: DeliveriesService,
     private readonly dispatch: DispatchService,
     private readonly orders: OrdersService,
+    private readonly notifications: NotificationsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -38,7 +40,7 @@ export class CompaniesService {
     const delivered = { companyId: c.id, status: 'delivered' as const };
     const [drivers, open, done, due, cash, dispatchers] = await Promise.all([
       this.prisma.courierProfile.count({ where: { companyId: c.id } }),
-      this.prisma.delivery.count({ where: { companyId: c.id, status: { in: ['unassigned', 'offered', 'accepted', 'picked_up', 'out_for_delivery'] } } }),
+      this.prisma.delivery.count({ where: { companyId: c.id, status: { in: ['unassigned', 'offered', 'accepted', 'picked_up', 'at_warehouse', 'out_for_delivery'] } } }),
       this.prisma.delivery.count({ where: delivered }),
       // What be3li owes the company for deliveries not yet settled, and the cash its drivers hold for be3li.
       this.prisma.delivery.aggregate({ where: { ...delivered, settledAt: null }, _sum: { courierEarning: true } }),
@@ -55,6 +57,7 @@ export class CompaniesService {
       autoSameDay: c.autoSameDay,
       isActive: c.isActive,
       webhookUrl: c.webhookUrl,
+      warehouseAddress: c.warehouseAddress,
       hasApiKey: !!c.apiKeyHash,
       dispatcherPhone: dispatchers[0]?.phone ?? null,
       dispatchers: dispatchers.map((d) => ({ id: d.id, name: d.name, phone: d.phone })),
@@ -124,7 +127,7 @@ export class CompaniesService {
       if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
       contactPhone = phone;
     }
-    return this.dto(await this.prisma.deliveryCompany.update({ where: { id }, data: { ...data, contactPhone, mode: current.mode, isActive: input.isActive ?? current.isActive } }));
+    return this.dto(await this.prisma.deliveryCompany.update({ where: { id }, data: { ...data, contactPhone, mode: current.mode, isActive: input.isActive ?? current.isActive, ...(input.warehouseAddress !== undefined ? { warehouseAddress: input.warehouseAddress.trim() || null } : {}) } }));
   }
 
   /**
@@ -221,8 +224,43 @@ export class CompaniesService {
     if (!delivery) throw notFound();
     const driver = await this.prisma.courierProfile.findFirst({ where: { userId: courierId, companyId: company.id } });
     if (!driver) throw new ApiError(400, 'courier_invalid', 'Choose one of your own drivers');
+    // On a two-leg task the driver must be one who does this leg.
+    if (delivery.stage && driver.driverKind !== 'both' && driver.driverKind !== delivery.stage) {
+      throw new ApiError(400, 'driver_kind_mismatch', delivery.stage === 'pickup' ? 'Choose a pickup driver' : 'Choose a delivery driver');
+    }
     await this.dispatch.offer(delivery, courierId);
     return taskDto(await this.prisma.delivery.findUniqueOrThrow({ where: { id: deliveryId }, include: taskInclude }));
+  }
+
+  /**
+   * The dispatcher confirms the pickup driver brought the goods to the
+   * warehouse. The pickup leg ends here; the task waits for a delivery driver.
+   */
+  async receiveAtWarehouse(dispatcher: User, deliveryId: string): Promise<DeliveryTask> {
+    const company = await this.companyOf(dispatcher);
+    const delivery = await this.prisma.delivery.findFirst({ where: { id: deliveryId, companyId: company.id }, include: { order: true } });
+    if (!delivery) throw notFound();
+    await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.delivery.updateMany({
+        where: { id: deliveryId, companyId: company.id, stage: 'pickup', status: 'picked_up' },
+        data: { status: 'at_warehouse', stage: 'delivery', pickupCourierId: delivery.courierId, courierId: null, warehouseAt: new Date(), rejectedBy: [] },
+      });
+      if (moved.count === 0) throw wrongState();
+      await this.notifications.notify(delivery.order.buyerId, 'order_at_warehouse', { number: delivery.order.number, orderId: delivery.orderId }, tx);
+    });
+    return taskDto(await this.prisma.delivery.findUniqueOrThrow({ where: { id: deliveryId }, include: taskInclude }));
+  }
+
+  async setDriverKind(dispatcher: User, courierId: string, driverKind: DriverKind): Promise<AdminCourier> {
+    const company = await this.companyOf(dispatcher);
+    const changed = await this.prisma.courierProfile.updateMany({ where: { userId: courierId, companyId: company.id }, data: { driverKind } });
+    if (changed.count === 0) throw notFound();
+    return (await this.deliveries.listCouriers(company.id)).find((c) => c.id === courierId)!;
+  }
+
+  async setWarehouse(dispatcher: User, warehouseAddress: string): Promise<DeliveryCompanyDto> {
+    const company = await this.companyOf(dispatcher);
+    return this.dto(await this.prisma.deliveryCompany.update({ where: { id: company.id }, data: { warehouseAddress: warehouseAddress.trim() || null } }));
   }
 
   // ---------- partner API (a company on its own system) ----------

@@ -138,7 +138,7 @@ export default function OrderScreen() {
               </AppText>
             </View>
           ) : (
-            <AppText style={{ color: '#D1D5DB' }}>{t('delivery.waitingCourier')}</AppText>
+            <AppText testID="delivery-wait" style={{ color: '#D1D5DB' }}>{t(delivery.status === 'at_warehouse' ? 'delivery.atWarehouse' : 'delivery.waitingCourier')}</AppText>
           )}
           <View style={{ backgroundColor: colors.white, borderRadius: radius.button, padding: space.md, alignItems: 'center', gap: 2 }}>
             <AppText variant="muted" style={{ fontSize: 13 }}>{t('delivery.code')}</AppText>

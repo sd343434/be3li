@@ -96,6 +96,7 @@ export const API_ERROR_CODES = [
   'delivery_taken',
   'courier_unavailable',
   'courier_invalid',
+  'driver_kind_mismatch',
   'internal_error',
 ] as const;
 
@@ -214,6 +215,7 @@ export const NOTIFICATION_TYPES = [
   'listing_restored',
   'order_update',
   'delivery_offered',
+  'order_at_warehouse',
   'auction_outbid',
   'auction_won',
   'auction_unsold',
@@ -522,7 +524,11 @@ export interface Order extends OrderAmounts {
   sellerPayout?: string;
 }
 
-export type DeliveryStatus = 'unassigned' | 'offered' | 'accepted' | 'picked_up' | 'out_for_delivery' | 'delivered' | 'cancelled';
+export type DeliveryStatus = 'unassigned' | 'offered' | 'accepted' | 'picked_up' | 'out_for_delivery' | 'delivered' | 'cancelled' | 'at_warehouse';
+
+/** What a delivery company's driver does: bring goods from sellers to the warehouse, take them from the warehouse to buyers, or both. */
+export type DriverKind = 'pickup' | 'delivery' | 'both';
+export const DRIVER_KINDS: DriverKind[] = ['pickup', 'delivery', 'both'];
 
 export interface CourierInput {
   phone: string;
@@ -531,6 +537,8 @@ export interface CourierInput {
   companyName?: string;
   vehicleType: string;
   vehiclePlate: string;
+  /** Company drivers only. Defaults to both. */
+  driverKind?: DriverKind;
   /** Upload ids of the verification documents: ID and vehicle licence. */
   idDocumentId: string;
   licenseDocumentId: string;
@@ -542,6 +550,7 @@ export interface Courier {
   name: string | null;
   isActive: boolean;
   companyName: string | null;
+  driverKind: DriverKind;
   vehicleType: string;
   vehiclePlate: string;
   isAvailable: boolean;
@@ -570,6 +579,11 @@ export interface DeliveryTask {
   orderId: string;
   orderNumber: number;
   status: DeliveryStatus;
+  /**
+   * A company's next-day task goes in two legs through its warehouse: `pickup`
+   * (seller → warehouse) and then `delivery` (warehouse → buyer). Null: one driver end to end.
+   */
+  stage: 'pickup' | 'delivery' | null;
   speed: DeliverySpeed;
   pickup: Place;
   dropoff: Place;
@@ -948,6 +962,8 @@ export interface DeliveryCompanyInput {
   autoSameDay?: boolean;
   /** Mode `api`: where be3li tells the company about a new task (https). */
   webhookUrl?: string;
+  /** Where its pickup drivers bring the goods. */
+  warehouseAddress?: string;
 }
 
 export interface DeliveryCompanyDto {
@@ -960,6 +976,7 @@ export interface DeliveryCompanyDto {
   autoSameDay: boolean;
   isActive: boolean;
   webhookUrl: string | null;
+  warehouseAddress: string | null;
   hasApiKey: boolean;
   dispatcherPhone: string | null;
   /** Everyone at the company who can sign in to its page. */

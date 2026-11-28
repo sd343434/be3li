@@ -475,6 +475,8 @@ model CourierProfile {
   /// Set for a driver who works for a contracted delivery company.
   companyId         String?          @map("company_id") @db.Uuid
   company           DeliveryCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  /// For a company's driver: pickup (seller → warehouse), delivery (warehouse → buyer), or both.
+  driverKind        String           @default("both") @map("driver_kind")
   vehicleType       String           @map("vehicle_type")
   vehiclePlate      String           @map("vehicle_plate")
   idDocumentId      String           @map("id_document_id") @db.Uuid
@@ -499,6 +501,7 @@ enum DeliveryStatus {
   out_for_delivery
   delivered
   cancelled
+  at_warehouse // وصلت مستودع شركة التوصيل وبانتظار سائق توصيل
 }
 
 // مهمة توصيل لطلب واحد.
@@ -512,6 +515,11 @@ model Delivery {
   externalDriverName  String?        @map("external_driver_name")
   externalDriverPhone String?        @map("external_driver_phone")
   status              DeliveryStatus @default(unassigned)
+  /// Two-leg company deliveries: `pickup` until the warehouse has the goods, then `delivery`. Null = one driver end to end.
+  stage               String?
+  /// The driver who brought the goods to the warehouse.
+  pickupCourierId     String?        @map("pickup_courier_id") @db.Uuid
+  warehouseAt         DateTime?      @map("warehouse_at")
   // مهمة توصيل فوري: بتنعرض على كل المندوبين المتاحين، وأول واحد بيقبلها بياخدها.
   broadcast           Boolean        @default(false)
   // المندوبون اللي رفضوا المهمة، عشان ما تنعرض عليهم مرة ثانية.
@@ -816,22 +824,24 @@ model TopUpRequest {
 /// (mode `app`, tasks handed out by the company's dispatcher) or the company
 /// runs its own system and talks to be3li over the partner API (mode `api`).
 model DeliveryCompany {
-  id            String   @id @default(uuid()) @db.Uuid
-  name          String
-  contactPhone  String   @map("contact_phone")
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String
+  contactPhone     String   @map("contact_phone")
+  /// Where pickup drivers bring the goods and delivery drivers collect them.
+  warehouseAddress String?  @map("warehouse_address")
   /// app | api
-  mode          String   @default("app")
+  mode             String   @default("app")
   /// Governorates it covers; with `autoAssign`, orders picked up there go to it by themselves.
-  governorates  String[] @default([])
-  autoAssign    Boolean  @default(false) @map("auto_assign")
+  governorates     String[] @default([])
+  autoAssign       Boolean  @default(false) @map("auto_assign")
   /// The same for same-day orders, which otherwise go out to every courier on shift.
-  autoSameDay   Boolean  @default(false) @map("auto_same_day")
-  isActive      Boolean  @default(true) @map("is_active")
+  autoSameDay      Boolean  @default(false) @map("auto_same_day")
+  isActive         Boolean  @default(true) @map("is_active")
   /// Partner API (mode api): only the key's hash is kept.
-  apiKeyHash    String?  @unique @map("api_key_hash")
-  webhookUrl    String?  @map("webhook_url")
-  webhookSecret String?  @map("webhook_secret")
-  createdAt     DateTime @default(now()) @map("created_at")
+  apiKeyHash       String?  @unique @map("api_key_hash")
+  webhookUrl       String?  @map("webhook_url")
+  webhookSecret    String?  @map("webhook_secret")
+  createdAt        DateTime @default(now()) @map("created_at")
 
   dispatchers User[]           @relation("CompanyDispatchers")
   couriers    CourierProfile[]
