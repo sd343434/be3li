@@ -84,6 +84,50 @@ const LOGO = (h, ink, accent) => `<span style="display:inline-flex;align-items:c
     <div style="position:absolute;right:262px;top:128px;width:190px;height:411px;border-radius:26px;background:#0B0F19;padding:6px;transform:rotate(-5deg);box-shadow:0 20px 50px rgba(0,0,0,.3)"><img src="${img('auctions')}" style="width:100%;height:100%;object-fit:cover;object-position:top;border-radius:20px"/></div>
   </body></html>`;
   await render(1024, 500, feature, `${OUT}/google-play/feature-graphic-1024x500.png`);
+
+  // ---- 4. the courier app «توصيل بيعلي» (served on :8082) ----
+  const COURIER = 'http://localhost:8082';
+  const up = await fetch(COURIER).then((r) => r.ok).catch(() => false);
+  if (up) {
+    const cOtp = await j('/auth/otp/request', { phone: '+962791112201' });
+    const { user: cUser, ...cTokens } = await j('/auth/otp/verify', { phone: '+962791112201', code: cOtp.devCode, app: 'courier' });
+    await fetch(API + '/courier/availability', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cTokens.accessToken}` }, body: JSON.stringify({ available: true }) });
+    const cctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, geolocation: { latitude: 31.9539, longitude: 35.9106 }, permissions: ['geolocation'] });
+    await cctx.addInitScript((t) => localStorage.setItem('be3li.courier.tokens', JSON.stringify(t)), cTokens);
+    const c = await cctx.newPage();
+    const csnap = async (name) => { await c.waitForTimeout(1200); await c.screenshot({ path: `${RAW}/courier-${name}.png` }); };
+    await c.goto(COURIER + '/'); await c.getByTestId('task').first().waitFor(); await csnap('home');
+    const statuses = await c.getByTestId('task-status').allInnerTexts();
+    const at = (text) => Math.max(0, statuses.findIndex((x) => x.includes(text)));
+    await c.getByTestId('task').nth(at('استلم')).scrollIntoViewIfNeeded(); await c.mouse.wheel(0, 60); await csnap('task');
+    await c.getByTestId('proof-code').first().scrollIntoViewIfNeeded().catch(() => {}); await c.mouse.wheel(0, -420); await csnap('proof');
+    const cShots = [
+      ['courier-home', 'مهام التوصيل بتوصلك أول بأول', 'فعّل «متاح» وابدأ الشغل', '#121826', '#FFFFFF'],
+      ['courier-task', 'كل تفاصيل المهمة قدامك', 'عنوان البائع والمشتري والخريطة والاتصال', '#FF5B1F', '#121826'],
+      ['courier-proof', 'تسليم موثّق وآمن', 'صورة للطلب ورمز استلام من المشتري', '#121826', '#FFFFFF'],
+    ];
+    for (const dir of ['courier/app-store', 'courier/google-play']) fs.mkdirSync(`${OUT}/${dir}`, { recursive: true });
+    for (const [i, s] of cShots.entries()) {
+      const n = String(i + 1).padStart(2, '0'), name = s[0].replace('courier-', '');
+      await render(1290, 2796, frame(1290, 2796, s), `${OUT}/courier/app-store/iphone-6.9-${n}-${name}.png`);
+      await render(1242, 2208, frame(1242, 2208, s), `${OUT}/courier/app-store/iphone-5.5-${n}-${name}.png`);
+      await render(1080, 1920, frame(1080, 1920, s), `${OUT}/courier/google-play/phone-${n}-${name}.png`);
+    }
+    const cIcon = (size) => `<html><body style="margin:0;width:${size}px;height:${size}px;background:#121826;display:flex;align-items:center;justify-content:center">${MARK(size * 0.6, '#FF5B1F')}</body></html>`;
+    await render(1024, 1024, cIcon(1024), `${OUT}/courier/app-store/app-icon-1024.png`);
+    await render(512, 512, cIcon(512), `${OUT}/courier/google-play/app-icon-512.png`);
+    const cFeature = `<html><head><style>${FONTS}*{margin:0}</style></head><body style="width:1024px;height:500px;background:#121826;font-family:Readex;overflow:hidden;position:relative">
+      <div style="position:absolute;left:56px;top:0;bottom:0;width:520px;display:flex;flex-direction:column;justify-content:center;gap:16px">
+        <div style="display:flex;align-items:center;gap:18px"><div style="width:84px;height:84px;border-radius:20px;background:#FF5B1F;display:flex;align-items:center;justify-content:center">${MARK(52, '#121826')}</div><div dir="rtl" style="font-weight:700;font-size:52px;color:#fff;white-space:nowrap">توصيل بيعلي</div></div>
+        <div dir="rtl" style="font-weight:700;font-size:34px;color:#fff;line-height:1.35;text-align:left;white-space:nowrap">وصّل الطلبات واكسب يومياً</div>
+        <div dir="rtl" style="font-size:22px;color:#fff;opacity:.8;text-align:left;white-space:nowrap">مهام قريبة منك · أجرة واضحة · تسليم موثّق</div>
+      </div>
+      <div style="position:absolute;right:60px;top:56px;width:220px;height:476px;border-radius:28px;background:#0B0F19;border:2px solid #2a3142;padding:6px;transform:rotate(5deg);box-shadow:0 20px 50px rgba(0,0,0,.4)"><img src="${img('courier-home')}" style="width:100%;height:100%;object-fit:cover;object-position:top;border-radius:22px"/></div>
+    </body></html>`;
+    await render(1024, 500, cFeature, `${OUT}/courier/google-play/feature-graphic-1024x500.png`);
+  } else {
+    console.log('courier app not running on :8082 — skipped its assets');
+  }
   await browser.close();
   console.log('done');
 })().catch((e) => { console.error(e); process.exit(1); });
