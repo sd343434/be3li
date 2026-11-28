@@ -3,6 +3,7 @@ import type { User } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsNumber, IsString, Length } from 'class-validator';
 import { CurrentUser, Roles } from '../auth/decorators';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { WalletService } from './wallet.service';
 
 class TopUpDto {
@@ -22,7 +23,10 @@ class AdjustDto {
 
 @Controller()
 export class WalletController {
-  constructor(private readonly wallet: WalletService) {}
+  constructor(
+    private readonly wallet: WalletService,
+    private readonly subscriptions: SubscriptionsService,
+  ) {}
 
   @Get('wallet')
   get(@CurrentUser() user: User) {
@@ -31,14 +35,19 @@ export class WalletController {
 
   @Post('wallet/topup')
   @HttpCode(200)
-  topUp(@CurrentUser() user: User, @Body() dto: TopUpDto) {
-    return this.wallet.topUp(user, dto.amount);
+  async topUp(@CurrentUser() user: User, @Body() dto: TopUpDto) {
+    await this.wallet.topUp(user, dto.amount);
+    // A subscription waiting for balance renews the moment the money arrives.
+    await this.subscriptions.tick(new Date(), user.id);
+    return this.wallet.get(user);
   }
 
   @Roles('admin')
   @Post('admin/users/:id/wallet')
   @HttpCode(200)
-  adjust(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: AdjustDto) {
-    return this.wallet.adjust(id, dto.amount, dto.reason);
+  async adjust(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: AdjustDto) {
+    const result = await this.wallet.adjust(id, dto.amount, dto.reason);
+    await this.subscriptions.tick(new Date(), id);
+    return result;
   }
 }

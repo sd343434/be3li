@@ -1,5 +1,9 @@
 import type {
+  AdminSubscriber,
   AuctionDetail,
+  SubscriptionInfo,
+  SubscriptionPlan,
+  SubscriptionPlanInput,
   PaymentMethod,
   Wallet,
   AdminCourier,
@@ -312,6 +316,17 @@ export function createApiClient(options: ApiClientOptions) {
       socketUrl: (id: string) => `${base.replace(/^http/, 'ws')}/ws?auction=${id}`,
     },
 
+    subscription: {
+      /** Public: the real-estate packages on offer. */
+      async plans(): Promise<SubscriptionPlan[]> {
+        return parse(await raw('/subscription-plans', { method: 'GET' }));
+      },
+      get: () => authed<SubscriptionInfo>('/subscription'),
+      /** Pays one month on a plan: subscribes, renews, or switches. */
+      subscribe: (planId: string, method: PaymentMethod = 'card', autoRenew?: boolean) => post<SubscriptionInfo>('/subscription', { planId, method, autoRenew }),
+      setAutoRenew: (autoRenew: boolean) => authed<SubscriptionInfo>('/subscription/auto-renew', { method: 'PUT', body: JSON.stringify({ autoRenew }) }),
+    },
+
     wallet: {
       get: () => authed<Wallet>('/wallet'),
       /** Adds money to the wallet through the payment gateway. */
@@ -375,6 +390,10 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      listPlans: () => authed<SubscriptionPlan[]>('/admin/subscription-plans'),
+      createPlan: (input: SubscriptionPlanInput) => post<SubscriptionPlan>('/admin/subscription-plans', input),
+      updatePlan: (id: string, input: SubscriptionPlanInput) => authed<SubscriptionPlan>(`/admin/subscription-plans/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+      listSubscribers: () => authed<AdminSubscriber[]>('/admin/subscriptions'),
       /** Stops an auction for good, even after bids. */
       cancelAuction: (auctionId: string, reason: string) => post<void>(`/admin/auctions/${auctionId}/cancel`, { reason }),
       listCouriers: () => authed<AdminCourier[]>('/admin/couriers'),

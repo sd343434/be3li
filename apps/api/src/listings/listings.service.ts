@@ -14,6 +14,7 @@ import type {
 } from '@be3li/shared';
 import { AuctionEntries } from '../auctions/auction-entries';
 import { auctionTerms } from '../auctions/auction-terms';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { ApiError } from '../common/api-error';
 import { normalizeArabic, searchTerms } from '../common/arabic';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -36,6 +37,8 @@ export const SELLABLE_LISTING: Prisma.ListingWhereInput = {
   quantity: { gt: 0 },
   seller: { role: 'seller', sellerStatus: 'approved', isActive: true },
   category: { isActive: true, OR: [{ parentId: null }, { parent: { isActive: true } }] },
+  // Real estate shows only while its seller's subscription is paid (or in its 3-day grace).
+  OR: [{ category: { isRealEstate: false } }, { seller: { subscription: { status: { in: ['active', 'grace'] } } } }],
 };
 
 /** A listing the public can see. An auction leaves the market the moment it ends. */
@@ -87,6 +90,7 @@ export class ListingsService {
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
     private readonly auctionEntries: AuctionEntries,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   /** A sub-category's fields are its main category's fields plus its own. */
@@ -112,6 +116,7 @@ export class ListingsService {
         businessName: l.seller.businessName ?? l.seller.name ?? '',
         verified: l.seller.sellerStatus === 'approved',
       },
+      contact: l.category.isRealEstate ? { phone: l.seller.phone } : null,
     };
   }
 
@@ -128,10 +133,10 @@ export class ListingsService {
     // Listings go in the most specific category available.
     if (category.children.length > 0) throw invalid('Choose a sub-category');
 
-    // Real-estate publishing needs an active subscription, which arrives with
-    // the subscriptions phase. Until then nobody holds one.
+    // Real estate is published under a paid monthly subscription, within the plan's limit.
+    // (A listing already in real estate does not take a second place when it is edited.)
     if (category.isRealEstate) {
-      throw new ApiError(403, 'real_estate_subscription_required', 'Real-estate listings need an active subscription');
+      await this.subscriptions.assertCanPublish(seller, current?.category.isRealEstate ? current.id : undefined);
     }
 
     const market = input.market ?? current?.market;
@@ -162,6 +167,7 @@ export class ListingsService {
     if (banned) throw new ApiError(422, 'content_not_allowed', `This content is not allowed on the platform ("${banned}")`);
 
     return {
+      isRealEstate: category.isRealEstate,
       row: {
         categoryId: category.id,
         market,
@@ -171,8 +177,9 @@ export class ListingsService {
         condition: market === 'used' ? condition! : null,
         attributes: attributes.value,
         city,
-        quantity: input.quantity ?? current?.quantity ?? 1,
-        deliveryEnabled: input.deliveryEnabled ?? current?.deliveryEnabled ?? true,
+        // Real estate is contact-only: one property, never delivered.
+        quantity: category.isRealEstate ? 1 : (input.quantity ?? current?.quantity ?? 1),
+        deliveryEnabled: category.isRealEstate ? false : (input.deliveryEnabled ?? current?.deliveryEnabled ?? true),
         searchText: normalizeArabic(`${title} ${description} ${city}`),
         cityNorm: normalizeArabic(city),
       },
@@ -211,7 +218,8 @@ export class ListingsService {
     // An auction sells one item, delivered by be3li, starting at its start price.
     const terms = input.listingType === 'auction' ? auctionTerms(input.auction) : null;
     if (terms) input = { ...input, price: terms.startPrice.toFixed(3), quantity: 1, deliveryEnabled: true };
-    const { row } = await this.prepare(seller, input);
+    const { row, isRealEstate } = await this.prepare(seller, input);
+    if (terms && isRealEstate) throw invalid('Real estate cannot be sold by auction');
     await this.checkImages(seller, input.imageIds);
     if (reel) {
       // A reel is one video and one cover image.

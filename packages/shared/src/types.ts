@@ -79,6 +79,8 @@ export const API_ERROR_CODES = [
   'own_auction',
   'auction_has_bids',
   'auction_entry_required',
+  'subscription_invalid',
+  'subscription_limit_reached',
   'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
@@ -207,6 +209,9 @@ export const NOTIFICATION_TYPES = [
   'auction_won',
   'auction_unsold',
   'auction_entry_forfeited',
+  'subscription_renewed',
+  'subscription_grace',
+  'subscription_expired',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -311,6 +316,8 @@ export interface Listing extends ListingCard {
   /** Extra fields of the category (with its main category's), for labels. */
   attributesSchema: AttributeField[];
   seller: { id: string; businessName: string; verified: boolean };
+  /** Real estate only: it is not bought online, the buyer calls or messages the seller. */
+  contact: { phone: string } | null;
 }
 
 /** A reel in the feed: the card plus what the full-screen player shows. */
@@ -585,7 +592,7 @@ export const GOVERNORATE_IDS: readonly string[] = GOVERNORATES.map((g) => g.id);
 /** How a payment is made: by card through the gateway, or from the wallet balance. */
 export type PaymentMethod = 'card' | 'wallet';
 
-export type WalletTransactionKind = 'topup' | 'payment' | 'refund' | 'adjustment' | 'auction_entry' | 'auction_entry_refund';
+export type WalletTransactionKind = 'topup' | 'payment' | 'refund' | 'adjustment' | 'auction_entry' | 'auction_entry_refund' | 'subscription';
 
 export interface WalletTransaction {
   id: string;
@@ -681,4 +688,53 @@ export interface AuctionUpdate {
   auction: AuctionInfo;
   nextMinimum: string;
   lastBid: { amount: string; bidder: string; createdAt: string } | null;
+}
+
+/** Days a seller's real-estate listings stay up after the paid month ends. */
+export const SUBSCRIPTION_GRACE_DAYS = 3;
+
+/** A monthly package for publishing real-estate listings. */
+export interface SubscriptionPlan {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  price: string;
+  /** Real-estate listings allowed at once; null = unlimited. */
+  maxListings: number | null;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface SubscriptionPlanInput {
+  nameAr: string;
+  nameEn: string;
+  price: number;
+  maxListings?: number | null;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+/** none: never subscribed. grace: month over, listings still up. expired: listings hidden. */
+export type SubscriptionStatus = 'none' | 'active' | 'grace' | 'expired';
+
+export interface SubscriptionInfo {
+  status: SubscriptionStatus;
+  plan: SubscriptionPlan | null;
+  periodEnd: string | null;
+  /** When the listings get hidden if the month is not paid. */
+  graceEndsAt: string | null;
+  autoRenew: boolean;
+  /** Real-estate listings counted against the plan. */
+  listingsUsed: number;
+}
+
+export interface AdminSubscriber {
+  userId: string;
+  businessName: string;
+  phone: string;
+  planNameAr: string;
+  planNameEn: string;
+  status: Exclude<SubscriptionStatus, 'none'>;
+  periodEnd: string;
+  autoRenew: boolean;
 }

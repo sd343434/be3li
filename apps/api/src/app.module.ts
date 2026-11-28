@@ -29,6 +29,8 @@ import { StorageModule } from './storage/storage.module';
 import { UploadsController } from './uploads/uploads.controller';
 import { WalletController } from './wallet/wallet.controller';
 import { WalletService } from './wallet/wallet.service';
+import { SubscriptionsController } from './subscriptions/subscriptions.controller';
+import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
@@ -50,6 +52,7 @@ import { UsersController } from './users/users.controller';
     DeliveriesController,
     WalletController,
     AuctionsController,
+    SubscriptionsController,
   ],
   providers: [
     SellersService,
@@ -62,6 +65,7 @@ import { UsersController } from './users/users.controller';
     DeliveriesService,
     AuctionEvents,
     AuctionEntries,
+    SubscriptionsService,
     AuctionsService,
     { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
   ],
