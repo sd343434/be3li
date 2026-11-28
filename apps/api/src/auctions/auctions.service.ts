@@ -1,12 +1,13 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Prisma, type Auction, type User } from '@prisma/client';
-import type { AuctionBid, AuctionDetail, AuctionInfo, AuctionUpdate, DeliverySpeed, ListingCard, Order } from '@be3li/shared';
+import type { AuctionBid, AuctionDetail, AuctionInfo, AuctionUpdate, DeliverySpeed, PaymentMethod, ListingCard, Order } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { ENV, type Env } from '../config/env';
 import { auctionInfo, cardInclude, ListingsService, PUBLIC_LISTING, toCard } from '../listings/listings.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuctionEntries, entryFee } from './auction-entries';
 import { AuctionEvents } from './auction-events';
 import { invalid, money } from './auction-terms';
 
@@ -37,6 +38,7 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
     private readonly orders: OrdersService,
     private readonly notifications: NotificationsService,
     private readonly events: AuctionEvents,
+    private readonly entries: AuctionEntries,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -88,7 +90,9 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
       auction: auctionInfo(auction),
       bids: await this.bidsOf(id, viewer),
       nextMinimum: nextMinimum(auction).toFixed(3),
+      entryFee: entryFee(auction).toFixed(3),
       mine: {
+        entered: !!viewer && (await this.entries.entered(this.prisma, id, viewer.id)),
         highest: !!viewer && auction.bidCount > 0 && (await this.highestBidderId(id)) === viewer.id,
         offered,
         offeredAmount: offered ? auction.offeredAmount!.toFixed(3) : null,
@@ -133,7 +137,15 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
     const listing = await tx.listing.findFirst({ where: { AND: [PUBLIC_LISTING, { id: auction.listingId }] } });
     if (!listing) throw notFound();
     if (listing.sellerId === user.id) throw new ApiError(403, 'own_auction', 'You cannot bid on your own auction');
+    if (!(await this.entries.entered(tx, auction.id, user.id))) throw new ApiError(402, 'auction_entry_required', 'Pay the entry fee to bid in this auction');
     return listing;
+  }
+
+  /** Pays the entry fee that opens bidding for this user. */
+  async join(user: User, id: string, method: PaymentMethod = 'card'): Promise<AuctionDetail> {
+    await this.tick();
+    await this.entries.join(user, id, method);
+    return this.get(id, user);
   }
 
   async bid(user: User, id: string, rawAmount: string, now = new Date()): Promise<AuctionDetail> {
@@ -208,6 +220,10 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
       const passedOver = from === 'awaiting_payment' && auction.offeredToId ? [...auction.passedOver, auction.offeredToId] : auction.passedOver;
       // Whoever was offered it and did not pay loses the order that was waiting for their deposit.
       if (from === 'awaiting_payment') {
+        // They won and did not pay within the hour: the entry fee is lost.
+        if (auction.offeredToId && (await this.entries.forfeit(tx, id, auction.offeredToId))) {
+          await this.notifications.notify(auction.offeredToId, 'auction_entry_forfeited', { auctionId: id, title: (await tx.listing.findUniqueOrThrow({ where: { id: auction.listingId } })).title }, tx);
+        }
         await tx.order.updateMany({ where: { auctionId: id, status: 'pending_deposit' }, data: { status: 'cancelled', cancelledBy: 'system' } });
       }
       // Each bidder's best bid, highest first, skipping those already passed over.
@@ -216,6 +232,7 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
 
       if (!next) {
         await tx.auction.update({ where: { id }, data: { status: 'unsold', passedOver, offeredToId: null, offeredAmount: null, offerExpiresAt: null } });
+        await this.entries.refundAll(tx, id);
         await this.notifications.notify(listing.sellerId, 'auction_unsold', { auctionId: id, title: listing.title }, tx);
         return { won: null };
       }

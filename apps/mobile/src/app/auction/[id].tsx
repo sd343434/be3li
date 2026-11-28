@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button, colors, Direction, Field, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
-import { ApiClientError, conditionKey, errorKey, marketKey, type AuctionDetail, type AuctionStatus, type MessageKey } from '@be3li/shared';
+import { ApiClientError, AUCTION_ENTRY_PERCENT, conditionKey, errorKey, marketKey, type AuctionDetail, type AuctionStatus, type MessageKey, type PaymentMethod } from '@be3li/shared';
 import { AddressPicker } from '../../features/AddressPicker';
 import { Countdown, useNow } from '../../features/Countdown';
 import { Badge } from '../../features/ListingCard';
+import { PayMethod } from '../../features/PayMethod';
 import { usePlatform } from '../../features/platform';
 
 const TINT = '#F3EEFF';
@@ -39,7 +40,7 @@ function AuctionButton({ label, onPress, disabled, loading, testID }: { label: s
 export default function AuctionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, locale, rtl } = useI18n();
-  const { api, status, user } = useAuth();
+  const { api, status, user, refreshUser } = useAuth();
   const { price } = usePlatform();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -49,7 +50,8 @@ export default function AuctionScreen() {
 
   const [detail, setDetail] = useState<AuctionDetail | null | undefined>(undefined);
   const [amount, setAmount] = useState('');
-  const [busy, setBusy] = useState<'bid' | 'buy' | 'checkout' | null>(null);
+  const [busy, setBusy] = useState<'bid' | 'buy' | 'checkout' | 'join' | null>(null);
+  const [method, setMethod] = useState<PaymentMethod>('card');
   const [error, setError] = useState<MessageKey | null>(null);
   const [confirmBuy, setConfirmBuy] = useState(false);
   const [addressId, setAddressId] = useState<string | null>(null);
@@ -137,7 +139,7 @@ export default function AuctionScreen() {
   const buyNowOpen = live && auction.buyNowPrice !== null && (auction.currentBid === null || Number(auction.currentBid) < Number(auction.buyNowPrice));
   const date = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-u-nu-latn' : 'en', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
 
-  async function run(kind: 'bid' | 'buy' | 'checkout', action: () => Promise<unknown>) {
+  async function run(kind: 'bid' | 'buy' | 'checkout' | 'join', action: () => Promise<unknown>) {
     if (status !== 'signedIn') return router.push('/login');
     setBusy(kind);
     setError(null);
@@ -151,6 +153,11 @@ export default function AuctionScreen() {
     }
   }
 
+  const join = () =>
+    run('join', async () => {
+      setDetail(await api.auctions.join(id, method));
+      await refreshUser(); // the wallet balance may have changed
+    });
   const placeBid = () =>
     run('bid', async () => {
       setDetail(await api.auctions.bid(id, amount));
@@ -261,8 +268,17 @@ export default function AuctionScreen() {
           {live && own ? <Notice tone="info" text={t('auction.ownAuction')} /> : null}
           {live && !own ? (
             <View style={{ gap: space.md }}>
-              {status === 'signedIn' ? (
+              {status === 'signedIn' && !mine.entered ? (
+                <View testID="entry" style={{ borderWidth: 1.5, borderColor: colors.auction, borderRadius: radius.card, padding: space.lg, gap: space.md }}>
+                  <AppText style={{ fontFamily: fonts.heading, fontSize: 17 }}>{t('auction.entryTitle', { amount: price(detail.entryFee) })}</AppText>
+                  <AppText variant="muted" style={{ fontSize: 14, lineHeight: 22 }}>{t('auction.entryBody', { percent: AUCTION_ENTRY_PERCENT })}</AppText>
+                  <PayMethod value={method} onChange={setMethod} amount={detail.entryFee} />
+                  {error ? <Notice text={t(error)} /> : null}
+                  <AuctionButton testID="enter-auction" label={t('auction.enter', { amount: price(detail.entryFee) })} onPress={join} loading={busy === 'join'} />
+                </View>
+              ) : status === 'signedIn' ? (
                 <>
+                  <AppText testID="entered" variant="muted" style={{ fontSize: 13 }}>✓ {t('auction.entered')}</AppText>
                   <View style={{ flexDirection: 'row', gap: space.sm }}>
                     {quick.map((value) => {
                       const chosen = Number(amount) === value;
@@ -301,7 +317,7 @@ export default function AuctionScreen() {
               ) : (
                 <AuctionButton testID="login-to-bid" label={t('auction.loginToBid')} onPress={() => router.push('/login')} />
               )}
-              {buyNowOpen ? (
+              {buyNowOpen && (mine.entered || status !== 'signedIn') ? (
                 confirmBuy ? (
                   <View style={{ flexDirection: 'row', gap: space.sm }}>
                     <View style={{ flex: 1 }}>

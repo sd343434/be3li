@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } f
 import { Prisma, type Order as DbOrder, type OrderEvent, type OrderItem, type OrderStatus, type User } from '@prisma/client';
 import type { AddressInput, CartLine, CheckoutQuote, DeliverySpeed, Order, OrderItemInput, OrderLine, PaymentMethod } from '@be3li/shared';
 import { randomInt } from 'node:crypto';
+import { AuctionEntries } from '../auctions/auction-entries';
 import { ApiError } from '../common/api-error';
 import { DispatchService } from '../deliveries/dispatch.service';
 import { normalizePhone } from '../common/phone';
@@ -85,6 +86,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     @Inject(ENV) private readonly env: Env,
     private readonly dispatch: DispatchService,
     private readonly wallet: WalletService,
+    private readonly auctionEntries: AuctionEntries,
   ) {}
 
   /** Unpaid orders are cancelled in the background once their deposit window closes. */
@@ -372,6 +374,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       data: { status: 'sold', winnerId: order.buyerId },
     });
     if (sold.count === 0) throw wrongState('This auction is no longer waiting for your payment');
+    // Sold: everyone who did not win gets their entry fee back.
+    await this.auctionEntries.sold(tx, order.auctionId, order.buyerId);
   }
 
   private async restock(tx: Tx, orderId: string): Promise<void> {
@@ -501,6 +505,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     const moved = await tx.order.updateMany({ where: { id: order.id, status: { in: from } }, data: { status: to, ...extra } });
     if (moved.count === 0) throw wrongState();
+    if (to === 'completed' || to === 'cancelled' || to === 'returned') await this.auctionEntries.orderEnded(tx, order, to, actorId);
     await this.record(tx, order, to, actorId, note);
   }
 

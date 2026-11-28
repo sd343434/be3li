@@ -78,6 +78,7 @@ export const API_ERROR_CODES = [
   'bid_too_low',
   'own_auction',
   'auction_has_bids',
+  'auction_entry_required',
   'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
@@ -205,6 +206,7 @@ export const NOTIFICATION_TYPES = [
   'auction_outbid',
   'auction_won',
   'auction_unsold',
+  'auction_entry_forfeited',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -583,7 +585,7 @@ export const GOVERNORATE_IDS: readonly string[] = GOVERNORATES.map((g) => g.id);
 /** How a payment is made: by card through the gateway, or from the wallet balance. */
 export type PaymentMethod = 'card' | 'wallet';
 
-export type WalletTransactionKind = 'topup' | 'payment' | 'refund' | 'adjustment';
+export type WalletTransactionKind = 'topup' | 'payment' | 'refund' | 'adjustment' | 'auction_entry' | 'auction_entry_refund';
 
 export interface WalletTransaction {
   id: string;
@@ -613,6 +615,8 @@ export const AUCTION_DURATION_DAYS = [1, 3, 7, 14] as const;
 export const AUCTION_PAYMENT_WINDOW_MINUTES = 60;
 /** A bid this close to the end pushes the end back by the same amount. */
 export const AUCTION_EXTENSION_SECONDS = 120;
+/** Entering an auction costs this share of its start price. */
+export const AUCTION_ENTRY_PERCENT = 10;
 
 export type AuctionStatus = 'scheduled' | 'live' | 'awaiting_payment' | 'sold' | 'unsold' | 'cancelled';
 
@@ -655,8 +659,12 @@ export interface AuctionDetail {
   bids: AuctionBid[];
   /** The lowest amount the next bid may be. */
   nextMinimum: string;
+  /** Paid once to bid; returned unless the bidder wins and walks away. */
+  entryFee: string;
   /** For the signed-in viewer. */
   mine: {
+    /** Paid the entry fee, so may bid. */
+    entered: boolean;
     highest: boolean;
     /** The auction ended and it is this viewer's turn to pay the deposit. */
     offered: boolean;

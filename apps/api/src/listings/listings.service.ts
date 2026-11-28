@@ -12,6 +12,7 @@ import type {
   ListingQuery,
   ReelItem,
 } from '@be3li/shared';
+import { AuctionEntries } from '../auctions/auction-entries';
 import { auctionTerms } from '../auctions/auction-terms';
 import { ApiError } from '../common/api-error';
 import { normalizeArabic, searchTerms } from '../common/arabic';
@@ -85,6 +86,7 @@ export class ListingsService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
+    private readonly auctionEntries: AuctionEntries,
   ) {}
 
   /** A sub-category's fields are its main category's fields plus its own. */
@@ -275,6 +277,8 @@ export class ListingsService {
     await this.prisma.$transaction(async (tx) => {
       await tx.listing.update({ where: { id }, data: { status: 'deleted' } });
       await tx.auction.updateMany({ where: { listingId: id, status: { in: ['scheduled', 'live'] } }, data: { status: 'cancelled' } });
+      // Anyone who paid to enter and never got to bid gets the fee back.
+      if (current.auction) await this.auctionEntries.refundAll(tx, current.auction.id);
     });
   }
 
@@ -419,6 +423,7 @@ export class ListingsService {
         if (auction) {
           await tx.auction.update({ where: { id: auction.id }, data: { status: 'cancelled', offeredToId: null, offeredAmount: null, offerExpiresAt: null } });
           await tx.order.updateMany({ where: { auctionId: auction.id, status: 'pending_deposit' }, data: { status: 'cancelled', cancelledBy: 'admin', cancelReason: reason } });
+          await this.auctionEntries.refundAll(tx, auction.id);
         }
       }
       const listing = await tx.listing.findUniqueOrThrow({ where: { id }, include: { ...cardInclude, seller: true } });

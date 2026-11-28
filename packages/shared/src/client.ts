@@ -301,6 +301,8 @@ export function createApiClient(options: ApiClientOptions) {
         if (await options.tokens.get()) return authed<AuctionDetail>(`/auctions/${id}`);
         return parse(await raw(`/auctions/${id}`, { method: 'GET' }));
       },
+      /** Pays the entry fee; needed once before bidding. */
+      join: (id: string, method: PaymentMethod = 'card') => post<AuctionDetail>(`/auctions/${id}/join`, { method }),
       bid: (id: string, amount: string | number) => post<AuctionDetail>(`/auctions/${id}/bids`, { amount: String(amount) }),
       buyNow: (id: string) => post<AuctionDetail>(`/auctions/${id}/buy-now`),
       /** The winner chooses where it goes; this creates the order whose deposit they then pay. */

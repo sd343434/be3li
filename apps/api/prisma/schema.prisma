@@ -67,6 +67,7 @@ model User {
   courierProfile       CourierProfile?
   walletTransactions   WalletTransaction[]
   bids                 Bid[]
+  auctionEntries       AuctionEntry[]
   deliveries           Delivery[]
 
   @@map("users")
@@ -559,11 +560,33 @@ model Auction {
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
 
-  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  listing Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
   bids    Bid[]
+  entries AuctionEntry[]
 
   @@index([status, endsAt])
   @@map("auctions")
+}
+
+/// The fee a bidder pays to enter an auction. It comes back unless they win and then walk away.
+model AuctionEntry {
+  id          String    @id @default(uuid()) @db.Uuid
+  auctionId   String    @map("auction_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  amount      Decimal   @db.Decimal(14, 3)
+  /// held | refunded | forfeited
+  status      String    @default("held")
+  /// wallet, or the payment gateway's name
+  provider    String
+  providerRef String?   @map("provider_ref")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  settledAt   DateTime? @map("settled_at")
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([auctionId, userId])
+  @@map("auction_entries")
 }
 
 model Bid {

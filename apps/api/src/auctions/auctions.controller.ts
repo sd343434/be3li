@@ -14,6 +14,11 @@ class BidDto {
   amount!: string;
 }
 
+class JoinDto {
+  @IsOptional() @IsIn(['card', 'wallet'])
+  method?: 'card' | 'wallet';
+}
+
 class AuctionCheckoutDto {
   @IsUUID()
   addressId!: string;
@@ -47,6 +52,12 @@ export class AuctionsController {
   async get(@Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
     const token = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null;
     return this.auctions.get(id, token ? await this.auth.authenticate(token).catch(() => null) : null);
+  }
+
+  @Post('auctions/:id/join')
+  @HttpCode(200)
+  join(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Body() dto: JoinDto) {
+    return this.auctions.join(user, id, dto.method);
   }
 
   @Post('auctions/:id/bids')

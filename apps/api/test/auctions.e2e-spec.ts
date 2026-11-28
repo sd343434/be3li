@@ -35,7 +35,8 @@ describe('Auctions', () => {
 
   const buyerWithAddress = async (phone: string, name: string) => {
     const actor = await t.user(phone);
-    await t.prisma.user.update({ where: { id: actor.id }, data: { name } });
+    // Enough balance to pay entry fees from the wallet.
+    await t.prisma.user.update({ where: { id: actor.id }, data: { name, walletBalance: 100 } });
     const addressId = (await t.http().post('/addresses').set(actor.auth).send(HOME).expect(201)).body.id as string;
     return Object.assign(actor, { addressId });
   };
@@ -72,7 +73,18 @@ describe('Auctions', () => {
     expect(res.status).toBe(201);
     return { id: res.body.auction.id as string, listingId: res.body.id as string };
   };
-  const bid = (who: Actor, id: string, amount: string | number) => t.http().post(`/auctions/${id}/bids`).set(who.auth).send({ amount });
+  const join = (who: Actor, id: string, method = 'wallet') => t.http().post(`/auctions/${id}/join`).set(who.auth).send({ method });
+  const rawBid = (who: Actor, id: string, amount: string | number) => t.http().post(`/auctions/${id}/bids`).set(who.auth).send({ amount });
+  /** Enters the auction (from the wallet) if needed, then bids. */
+  const bid = (who: Actor, id: string, amount: string | number) => ({
+    then: (resolve: (r: Awaited<ReturnType<typeof rawBid>>) => unknown, reject: (e: unknown) => unknown) => join(who, id).then(() => rawBid(who, id, amount)).then(resolve, reject),
+    expect: async (status: number) => {
+      await join(who, id);
+      return rawBid(who, id, amount).expect(status);
+    },
+  });
+  const balance = async (who: Actor) => (await t.prisma.user.findUniqueOrThrow({ where: { id: who.id } })).walletBalance.toFixed(3);
+  const entry = (who: Actor, id: string) => t.prisma.auctionEntry.findUnique({ where: { auctionId_userId: { auctionId: id, userId: who.id } } });
   const detail = async (id: string, who?: Actor) => (await t.http().get(`/auctions/${id}`).set(who?.auth ?? {}).expect(200)).body;
   const row = (id: string) => t.prisma.auction.findUniqueOrThrow({ where: { id } });
   /** Moves the auction's end into the past and runs the clock. */
@@ -289,7 +301,7 @@ describe('Auctions', () => {
       const order = (await checkout(omar, a.id)).body;
       await t.http().post(`/orders/${order.id}/pay-deposit`).set(omar.auth).send({ method: 'wallet' }).expect(200);
       expect((await row(a.id)).status).toBe('sold');
-      expect((await t.prisma.user.findUniqueOrThrow({ where: { id: omar.id } })).walletBalance.toFixed(3)).toBe('10.000');
+      expect((await t.prisma.user.findUniqueOrThrow({ where: { id: omar.id } })).walletBalance.toFixed(3)).toBe('105.000'); // 100 + 20 − 5 entry − 10 deposit
     });
 
     it('passes the offer to the next bidder when the winner does not pay within the hour', async () => {
@@ -351,10 +363,158 @@ describe('Auctions', () => {
     });
   });
 
+  describe('entry fee', () => {
+    it('is 10% of the start price and is required before bidding or buying now', async () => {
+      const a = await open({ buyNowPrice: '200' });
+      expect((await detail(a.id, sara)).entryFee).toBe('5.000');
+      expect((await rawBid(sara, a.id, 50)).body.code).toBe('auction_entry_required');
+      expect((await t.http().post(`/auctions/${a.id}/buy-now`).set(sara.auth)).body.code).toBe('auction_entry_required');
+      expect(await t.prisma.bid.count()).toBe(0);
+
+      const joined = await join(sara, a.id);
+      expect(joined.status).toBe(200);
+      expect(joined.body.mine.entered).toBe(true);
+      expect(await balance(sara)).toBe('95.000');
+      await rawBid(sara, a.id, 50).expect(200);
+    });
+
+    it('is charged once, by wallet or by card', async () => {
+      const a = await open();
+      await join(sara, a.id).expect(200);
+      await join(sara, a.id).expect(200);
+      await Promise.all([join(omar, a.id, 'card'), join(omar, a.id, 'card')]);
+      expect(await balance(sara)).toBe('95.000');
+      expect(await t.prisma.auctionEntry.count()).toBe(2);
+      // Two card attempts at once: one stays charged, any other is returned.
+      expect(t.payments.charges.length - t.payments.refunds.length).toBe(1);
+      expect(t.payments.charges[0].amount).toBe('5.000');
+    });
+
+    it('cannot be paid by the seller, without enough balance, or with a declined card', async () => {
+      const a = await open();
+      expect((await join(seller, a.id)).body.code).toBe('own_auction');
+      await t.prisma.user.update({ where: { id: sara.id }, data: { walletBalance: 2 } });
+      expect((await join(sara, a.id)).body.code).toBe('wallet_insufficient');
+      t.payments.declineNext = true;
+      expect((await join(sara, a.id, 'card')).body.code).toBe('payment_failed');
+      expect(await t.prisma.auctionEntry.count()).toBe(0);
+      await t.http().post(`/auctions/${a.id}/join`).send({}).expect(401);
+    });
+
+    it('comes back to everyone who did not win as soon as the winner pays the deposit', async () => {
+      const a = await open();
+      await bid(sara, a.id, 50).expect(200);
+      await join(lina, a.id, 'card').expect(200); // entered, never bid
+      await bid(omar, a.id, 80).expect(200);
+      await finish(a.id);
+      expect(await balance(sara)).toBe('95.000'); // still held while the winner has their hour
+      const order = (await checkout(omar, a.id)).body;
+      await t.http().post(`/orders/${order.id}/pay-deposit`).set(omar.auth).send({ method: 'wallet' }).expect(200);
+      expect(await balance(sara)).toBe('100.000');
+      expect(t.payments.refunds).toEqual([expect.objectContaining({ amount: '5.000' })]); // Lina's card
+      expect((await entry(sara, a.id))!.status).toBe('refunded');
+      expect((await entry(omar, a.id))!.status).toBe('held'); // the winner's stays until the order ends
+    });
+
+    it('is lost by a winner who does not pay within the hour', async () => {
+      const a = await open();
+      await bid(sara, a.id, 50).expect(200);
+      await bid(omar, a.id, 80).expect(200);
+      await finish(a.id);
+      await lapse(a.id);
+      expect((await entry(omar, a.id))!.status).toBe('forfeited');
+      expect(await balance(omar)).toBe('95.000');
+      expect((await notes(omar)).some((n) => n.type === 'auction_entry_forfeited')).toBe(true);
+      // Sara is next; she walks away too, and the auction ends unsold with nothing returned to either.
+      await lapse(a.id);
+      expect((await row(a.id)).status).toBe('unsold');
+      expect(await balance(sara)).toBe('95.000');
+    });
+
+    it('comes back when the auction ends without a winner or is cancelled', async () => {
+      const a = await open();
+      await join(sara, a.id).expect(200);
+      await finish(a.id); // nobody bid
+      expect((await row(a.id)).status).toBe('unsold');
+      expect(await balance(sara)).toBe('100.000');
+
+      const b = await open();
+      await bid(omar, b.id, 50).expect(200);
+      await t.http().post(`/admin/auctions/${b.id}/cancel`).set(admin.auth).send({ reason: 'مخالف للشروط' }).expect(204);
+      expect(await balance(omar)).toBe('100.000');
+    });
+
+    it('comes back to the winner once the order is completed', async () => {
+      const a = await open();
+      await bid(omar, a.id, 80).expect(200);
+      await finish(a.id);
+      const order = (await checkout(omar, a.id)).body;
+      await t.http().post(`/orders/${order.id}/pay-deposit`).set(omar.auth).send({}).expect(200);
+      await t.http().post(`/orders/${order.id}/seller-confirm`).set(seller.auth).send({}).expect(200);
+      for (const status of ['picked_up', 'out_for_delivery', 'delivered']) await t.http().post(`/admin/orders/${order.id}/advance`).set(admin.auth).send({ status }).expect(200);
+      expect(await balance(omar)).toBe('95.000');
+      await t.http().post(`/orders/${order.id}/confirm-received`).set(omar.auth).send({}).expect(200);
+      expect(await balance(omar)).toBe('100.000');
+      expect((await row(a.id)).status).toBe('sold');
+    });
+  });
+
+  describe('when the winning order is called off', () => {
+    /** Sara 50, Lina 60, Omar 80; Omar wins and pays the deposit by card. */
+    const soldToOmar = async () => {
+      const a = await open();
+      await bid(sara, a.id, 50).expect(200);
+      await bid(lina, a.id, 60).expect(200);
+      await bid(omar, a.id, 80).expect(200);
+      await finish(a.id);
+      const order = (await checkout(omar, a.id)).body;
+      await t.http().post(`/orders/${order.id}/pay-deposit`).set(omar.auth).send({}).expect(200);
+      return { ...a, orderId: order.id as string };
+    };
+
+    it('goes to the next highest bidder when the winner cancels, and the winner loses the entry fee', async () => {
+      const a = await soldToOmar();
+      await t.http().post(`/orders/${a.orderId}/cancel`).set(omar.auth).send({ reason: 'غيّرت رأيي بالشراء' }).expect(200);
+      expect((await entry(omar, a.id))!.status).toBe('forfeited');
+      expect(await balance(omar)).toBe('95.000');
+      expect(t.payments.refunds).toEqual([expect.objectContaining({ amount: '8.000' })]); // the deposit itself is returned as for any order
+
+      await auctions.tick();
+      const now = await row(a.id);
+      expect(now).toMatchObject({ status: 'awaiting_payment', offeredToId: lina.id, winnerId: null });
+      expect(now.offeredAmount!.toFixed(3)).toBe('60.000');
+      expect((await notes(lina)).some((n) => n.type === 'auction_won')).toBe(true);
+
+      // Lina takes it at her own bid.
+      const order = (await checkout(lina, a.id)).body;
+      expect(order.itemsTotal).toBe('60.000');
+      await t.http().post(`/orders/${order.id}/pay-deposit`).set(lina.auth).send({}).expect(200);
+      expect(await row(a.id)).toMatchObject({ status: 'sold', winnerId: lina.id });
+      expect((await checkout(omar, a.id)).body.code).toBe('auction_not_live');
+    });
+
+    it('returns the winner\'s entry fee when the seller or an admin calls it off, and still moves on', async () => {
+      const a = await soldToOmar();
+      await t.http().post(`/orders/${a.orderId}/cancel`).set(seller.auth).send({ reason: 'القطعة تضررت بالمخزن' }).expect(200);
+      expect((await entry(omar, a.id))!.status).toBe('refunded');
+      expect(await balance(omar)).toBe('100.000');
+      await auctions.tick();
+      expect(await row(a.id)).toMatchObject({ status: 'awaiting_payment', offeredToId: lina.id });
+
+      // Lina lets it pass (no penalty: her fee was already returned), then Sara, then nobody is left.
+      await lapse(a.id);
+      expect(await row(a.id)).toMatchObject({ offeredToId: sara.id });
+      expect(await balance(lina)).toBe('100.000');
+      await lapse(a.id);
+      expect((await row(a.id)).status).toBe('unsold');
+    });
+  });
+
   describe('buy now', () => {
     it('ends the auction at once at the buy-now price', async () => {
       const a = await open({ buyNowPrice: '200' });
       await bid(sara, a.id, 50).expect(200);
+      await join(omar, a.id).expect(200);
       const res = await t.http().post(`/auctions/${a.id}/buy-now`).set(omar.auth).expect(200);
       expect(res.body.auction.status).toBe('awaiting_payment');
       expect(res.body.mine).toMatchObject({ offered: true, offeredAmount: '200.000' });
@@ -365,10 +525,12 @@ describe('Auctions', () => {
 
     it('is not on offer without a buy-now price, to the seller, or once bidding passed it', async () => {
       const plain = await open();
+      await join(omar, plain.id).expect(200);
       expect((await t.http().post(`/auctions/${plain.id}/buy-now`).set(omar.auth)).body.code).toBe('auction_invalid');
       const a = await open({ buyNowPrice: '100' });
       expect((await t.http().post(`/auctions/${a.id}/buy-now`).set(seller.auth)).body.code).toBe('own_auction');
       await bid(sara, a.id, 120).expect(200);
+      await join(omar, a.id).expect(200);
       expect((await t.http().post(`/auctions/${a.id}/buy-now`).set(omar.auth)).body.code).toBe('auction_invalid');
       expect((await row(a.id)).status).toBe('live');
     });
@@ -423,6 +585,7 @@ describe('Auctions', () => {
       try {
         await until(1); // the state on connecting
         expect(messages[0].auction).toMatchObject({ currentBid: null, bidCount: 0 });
+        await join(sara, a.id).expect(200);
         await t.http().post(`/auctions/${a.id}/bids`).set(sara.auth).send({ amount: '50' }).expect(200);
         await until(2);
         expect(messages[1]).toMatchObject({ type: 'auction', nextMinimum: '55.000', auction: { currentBid: '50.000', bidCount: 1 }, lastBid: { bidder: 'س***' } });
