@@ -15,6 +15,7 @@ const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/deliveries', label: 'admin.deliveries', icon: 'truck' },
   { href: '/couriers', label: 'admin.couriers', icon: 'helmet' },
   { href: '/listings', label: 'admin.listings', icon: 'tag' },
+  { href: '/subscriptions', label: 'admin.subscriptions', icon: 'calendar' },
   { href: '/users', label: 'admin.users', icon: 'users' },
   { href: '/categories', label: 'admin.categories', icon: 'folder' },
   { href: '/settings', label: 'admin.settings', icon: 'gear' },

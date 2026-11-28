@@ -19,6 +19,7 @@ import {
   type ItemCondition,
   type Market,
   type MessageKey,
+  type SubscriptionInfo,
 } from '@be3li/shared';
 import { Chips } from '../../features/Chips';
 import { Badge } from '../../features/ListingCard';
@@ -68,10 +69,14 @@ export default function Add() {
   const [error, setError] = useState<{ key: MessageKey; detail?: string } | null>(null);
   const [publishedId, setPublishedId] = useState<string | null>(null);
 
+  const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
+
   useFocusEffect(
     useCallback(() => {
       void refreshUser();
-    }, [refreshUser]),
+      // Real estate opens only with a paid subscription.
+      void api.subscription.get().then(setSubscription).catch(() => undefined);
+    }, [refreshUser, api]),
   );
 
   if (!user || !canPublish(user)) {
@@ -88,8 +93,10 @@ export default function Add() {
   const sub = main?.children.find((c) => c.id === categoryId) ?? null;
   // A sub-category's fields are its main category's plus its own.
   const fields: AttributeField[] = [...(main?.attributesSchema ?? []), ...(sub?.attributesSchema ?? [])];
-  // Real-estate categories are not open for publishing yet.
-  const publishable = categories.filter((c) => !c.isRealEstate);
+  // Real estate is never auctioned, and needs an active subscription.
+  const publishable = categories.filter((c) => !c.isRealEstate || kind !== 'auction');
+  const estate = main?.isRealEstate ?? false;
+  const estateLocked = estate && subscription?.status !== 'active';
 
   function fail(e: unknown) {
     setError(
@@ -311,7 +318,13 @@ export default function Add() {
               />
             </>
           ) : null}
-          <Button testID="next" variant="ink" label={t('publish.next')} onPress={() => setStep('content')} disabled={!categoryId} />
+          {estateLocked ? (
+            <>
+              <Notice tone="info" text={t('sub.needed')} />
+              <Button testID="go-subscribe" label={t('sub.open')} onPress={() => router.push('/subscription')} />
+            </>
+          ) : null}
+          <Button testID="next" variant="ink" label={t('publish.next')} onPress={() => setStep('content')} disabled={!categoryId || estateLocked} />
           <Button variant="text" label={t('publish.back')} onPress={() => setStep('type')} />
         </>
       ) : null}
@@ -439,7 +452,7 @@ export default function Add() {
           })}
 
           <Field testID="city" label={t('listing.city')} value={city} onChangeText={setCity} maxLength={60} />
-          {auction ? null : (
+          {auction || estate ? null : (
             <>
           <Field testID="quantity" label={t('publish.quantity')} value={quantity} onChangeText={(v) => setQuantity(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" ltr />
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 }}>
@@ -467,7 +480,7 @@ export default function Add() {
                 <Badge label={t(`market.${market}`)} tone={market} />
                 {reel ? <Badge label={t('reels.badge')} tone="muted" /> : null}
                 {auction ? <Badge label={`${t('auction.badge')} · ${durationDays === 1 ? t('publish.durationDay') : t('publish.durationDays', { count: durationDays })}`} tone="muted" /> : null}
-                {delivery || auction ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
+                {(delivery && !estate) || auction ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
                 {market === 'used' && condition ? <Badge label={t(conditionKey(condition))} tone="muted" /> : null}
               </View>
               <AppText variant="title">{title}</AppText>

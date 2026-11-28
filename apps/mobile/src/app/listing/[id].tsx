@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button, colors, Direction, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
 import { ApiClientError, conditionKey, errorKey, marketKey, type Listing, type MessageKey } from '@be3li/shared';
@@ -149,6 +149,7 @@ export default function ListingScreen() {
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               <Badge label={t(marketKey(listing.market))} tone={listing.market} />
               {listing.deliveryEnabled ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
+              {listing.isRealEstate ? <Badge label={t('listing.badgeRealEstate')} tone="muted" /> : null}
             </View>
             <AppText variant="heading" accessibilityRole="header" style={{ fontSize: 24, lineHeight: 36 }}>
               {listing.title}
@@ -178,7 +179,7 @@ export default function ListingScreen() {
             <Row label={t('listing.category')} value={name(listing.category)} />
             {listing.condition ? <Row label={t('listing.condition')} value={t(conditionKey(listing.condition))} /> : null}
             <Row label={t('listing.city')} value={listing.city} />
-            <Row label={t('listing.quantity')} value={String(listing.quantity)} />
+            {listing.isRealEstate ? null : <Row label={t('listing.quantity')} value={String(listing.quantity)} />}
             {listing.attributesSchema
               .filter((field) => listing.attributes[field.key] !== undefined)
               .map((field) => {
@@ -197,7 +198,30 @@ export default function ListingScreen() {
       </ScrollView>
 
       <View style={{ padding: space.lg, paddingBottom: Math.max(insets.bottom, space.lg), borderTopWidth: 1, borderTopColor: colors.border, gap: space.xs, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
-        {listing.isRealEstate ? null : mine ? (
+        {listing.isRealEstate ? (
+          listing.contact && !mine ? (
+            <>
+              <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20, textAlign: 'center' }}>{t('listing.contactOnly')}</AppText>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <View style={{ flex: 1 }}>
+                  <Button testID="call" variant="ink" label={t('listing.call')} onPress={() => void Linking.openURL(`tel:${listing.contact!.phone}`)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Pressable
+                    testID="whatsapp"
+                    accessibilityRole="link"
+                    onPress={() => void Linking.openURL(`https://wa.me/${listing.contact!.phone.replace(/\D/g, '')}?text=${encodeURIComponent(t('listing.whatsappText', { title: listing.title }))}`)}
+                    style={{ minHeight: 52, borderRadius: radius.button, backgroundColor: '#128C7E', alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <AppText style={{ fontFamily: fonts.button, fontSize: 16, color: colors.white }}>{t('listing.whatsapp')}</AppText>
+                  </Pressable>
+                </View>
+              </View>
+            </>
+          ) : (
+            <AppText variant="muted" style={{ textAlign: 'center' }}>{t('listing.ownListing')}</AppText>
+          )
+        ) : mine ? (
           <AppText variant="muted" style={{ textAlign: 'center' }}>{t('listing.ownListing')}</AppText>
         ) : listing.quantity < 1 ? (
           <Button testID="buy-now" label={t('listing.soldOut')} onPress={() => undefined} disabled />

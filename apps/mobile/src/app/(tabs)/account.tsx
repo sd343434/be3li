@@ -40,6 +40,9 @@ export default function Account() {
         {user?.role === 'seller' ? (
           <Button testID="open-my-listings" variant="outline" label={t('mine.title')} onPress={() => router.push('/my-listings')} />
         ) : null}
+        {user?.role === 'seller' && user.sellerStatus === 'approved' ? (
+          <Button testID="open-subscription" variant="outline" label={t('sub.open')} onPress={() => router.push('/subscription')} />
+        ) : null}
       </View>
       <AccountPanel />
     </ScrollView>
