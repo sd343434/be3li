@@ -8,6 +8,11 @@ import { AuctionsService } from './auctions/auctions.service';
 import { AuthModule } from './auth/auth.module';
 import { AdminCategoriesController, CategoriesController } from './categories/categories.controller';
 import { CategoriesService } from './categories/categories.service';
+import { ChatsService } from './community/chats.service';
+import { CommunityController } from './community/community.controller';
+import { DashboardService } from './community/dashboard.service';
+import { ReportsService } from './community/reports.service';
+import { ReviewsService } from './community/reviews.service';
 import { AppConfigModule } from './config/config.module';
 import { CourierController, DeliveriesController } from './deliveries/deliveries.controller';
 import { DeliveriesService } from './deliveries/deliveries.service';
@@ -53,6 +58,7 @@ import { UsersController } from './users/users.controller';
     WalletController,
     AuctionsController,
     SubscriptionsController,
+    CommunityController,
   ],
   providers: [
     SellersService,
@@ -66,6 +72,10 @@ import { UsersController } from './users/users.controller';
     AuctionEvents,
     AuctionEntries,
     SubscriptionsService,
+    ChatsService,
+    ReviewsService,
+    ReportsService,
+    DashboardService,
     AuctionsService,
     { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
   ],

@@ -101,7 +101,7 @@ export class ListingsService {
     ];
   }
 
-  private toDetail(l: WithDetail): Listing {
+  private toDetail(l: WithDetail, rating: { average: number | null; count: number } = { average: null, count: 0 }): Listing {
     return {
       ...toCard(l),
       description: l.description,
@@ -115,7 +115,10 @@ export class ListingsService {
         id: l.seller.id,
         businessName: l.seller.businessName ?? l.seller.name ?? '',
         verified: l.seller.sellerStatus === 'approved',
+        rating: rating.average,
+        ratingCount: rating.count,
       },
+      viewCount: l.viewCount,
       contact: l.category.isRealEstate ? { phone: l.seller.phone } : null,
     };
   }
@@ -354,8 +357,11 @@ export class ListingsService {
       const rule = includeEndedAuction ? { ...SELLABLE_LISTING, quantity: undefined } : PUBLIC;
       const visible = await this.prisma.listing.count({ where: { AND: [rule, { id }] } });
       if (!visible) throw notFound;
+      // Counted for the seller's dashboard; a failure here must not break the page.
+      void this.prisma.listing.update({ where: { id }, data: { viewCount: { increment: 1 } } }).catch(() => undefined);
     }
-    return this.toDetail(listing);
+    const stars = await this.prisma.review.aggregate({ where: { subjectId: listing.sellerId, subjectRole: 'seller' }, _avg: { rating: true }, _count: true });
+    return this.toDetail(listing, { average: stars._avg.rating === null ? null : Math.round(stars._avg.rating * 10) / 10, count: stars._count });
   }
 
   // ---- favorites ----

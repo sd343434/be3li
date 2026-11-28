@@ -81,6 +81,10 @@ export const API_ERROR_CODES = [
   'auction_entry_required',
   'subscription_invalid',
   'subscription_limit_reached',
+  'message_invalid',
+  'review_invalid',
+  'review_exists',
+  'report_invalid',
   'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
@@ -212,13 +216,15 @@ export const NOTIFICATION_TYPES = [
   'subscription_renewed',
   'subscription_grace',
   'subscription_expired',
+  'chat_message',
+  'review_received',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export interface AppNotification {
   id: string;
   type: NotificationType;
-  data: { reason?: string; title?: string; number?: number; status?: OrderStatus; orderId?: string; auctionId?: string };
+  data: { reason?: string; title?: string; number?: number; status?: OrderStatus; orderId?: string; auctionId?: string; chatId?: string };
   readAt: string | null;
   createdAt: string;
 }
@@ -315,7 +321,9 @@ export interface Listing extends ListingCard {
   category: { id: string; nameAr: string; nameEn: string; parentId: string | null };
   /** Extra fields of the category (with its main category's), for labels. */
   attributesSchema: AttributeField[];
-  seller: { id: string; businessName: string; verified: boolean };
+  seller: { id: string; businessName: string; verified: boolean; /** Average of buyers' ratings, 1–5; null before the first. */ rating: number | null; ratingCount: number };
+  /** Times the public opened the listing. */
+  viewCount: number;
   /** Real estate only: it is not bought online, the buyer calls or messages the seller. */
   contact: { phone: string } | null;
 }
@@ -492,6 +500,8 @@ export interface Order extends OrderAmounts {
   depositDueAt: string;
   events: { status: OrderStatus; note: string | null; createdAt: string }[];
   createdAt: string;
+  /** The viewer already rated the other side of this order. */
+  reviewed: boolean;
   /** Only for the seller and admins. */
   commissionAmount?: string;
   sellerPayout?: string;
@@ -751,4 +761,97 @@ export interface AdminSubscriber {
   status: Exclude<SubscriptionStatus, 'none'>;
   periodEnd: string;
   autoRenew: boolean;
+}
+
+// ---------- chats, reviews, reports, seller dashboard ----------
+
+export interface ChatSummary {
+  id: string;
+  listing: { id: string; title: string; coverImageId: string | null };
+  /** The shop's name for the buyer; the buyer's name for the seller. Never a phone number. */
+  otherName: string;
+  otherId: string;
+  /** What the viewer is in this chat. */
+  role: 'buyer' | 'seller';
+  lastMessage: { body: string; hasImage: boolean; mine: boolean; createdAt: string } | null;
+  unread: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  /** Phone numbers arrive already hidden. */
+  body: string;
+  /** A private upload: only the two people in the chat can open it. */
+  imageId: string | null;
+  mine: boolean;
+  createdAt: string;
+}
+
+export interface ReviewInput {
+  rating: number;
+  comment?: string;
+}
+
+export interface Review {
+  id: string;
+  rating: number;
+  comment: string;
+  /** The author's name with most letters hidden. */
+  author: string;
+  createdAt: string;
+}
+
+export interface RatingSummary {
+  average: number | null;
+  count: number;
+}
+
+export const REPORT_REASONS = ['fraud', 'prohibited', 'inappropriate', 'spam', 'wrong_category', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export type ReportTarget = 'listing' | 'user' | 'message';
+
+export interface ReportInput {
+  targetType: ReportTarget;
+  targetId: string;
+  reason: ReportReason;
+  details?: string;
+}
+
+export interface AdminReport {
+  id: string;
+  targetType: ReportTarget;
+  reason: ReportReason;
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  adminNote: string | null;
+  reporter: string;
+  /** What was reported, with the ids needed to act on it. */
+  target: { label: string; listingId: string | null; userId: string | null; conversationId: string | null; listingStatus?: string; userName?: string };
+  createdAt: string;
+}
+
+export interface AdminChat {
+  buyer: string;
+  seller: string;
+  listingTitle: string;
+  messages: (ChatMessage & { sender: 'buyer' | 'seller' })[];
+}
+
+export interface SellerDashboard {
+  /** Completed sales: price of the goods. */
+  salesTotal: string;
+  salesCount: number;
+  salesLast30Days: string;
+  salesCountLast30Days: number;
+  commissionTotal: string;
+  /** Seller's share of completed sales. */
+  earned: string;
+  /** Seller's share of orders paid for but not yet confirmed received. */
+  pending: string;
+  ordersByStatus: Partial<Record<OrderStatus, number>>;
+  activeListings: number;
+  hiddenListings: number;
+  views: number;
+  rating: RatingSummary;
+  topListings: { listingId: string; title: string; sold: number; revenue: string; views: number }[];
 }

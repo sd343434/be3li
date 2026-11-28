@@ -20,6 +20,7 @@ type FullOrder = DbOrder & {
   events: OrderEvent[];
   buyer: User;
   seller: User;
+  reviews: { authorId: string }[];
   items: (OrderItem & { listing: { media: { uploadId: string }[] } })[];
 };
 
@@ -27,6 +28,7 @@ const orderInclude = {
   events: { orderBy: { createdAt: 'asc' as const } },
   buyer: true,
   seller: true,
+  reviews: { select: { authorId: true } },
   items: { include: { listing: { select: { media: { orderBy: { order: 'asc' as const }, take: 1, select: { uploadId: true } } } } } },
 };
 
@@ -750,6 +752,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       events: o.events.map((e) => ({ status: e.status, note: e.note, createdAt: e.createdAt.toISOString() })),
       createdAt: o.createdAt.toISOString(),
       // What the platform keeps and what the seller gets is not the buyer's business.
+      reviewed: o.reviews.some((r) => r.authorId === viewer.id),
       ...(sellerSide ? { commissionAmount: o.commissionAmount.toFixed(3), sellerPayout: o.sellerPayout.toFixed(3) } : {}),
     };
   }

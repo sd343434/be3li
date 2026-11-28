@@ -1,5 +1,14 @@
 import type {
+  AdminChat,
+  AdminReport,
   AdminSubscriber,
+  ChatMessage,
+  ChatSummary,
+  RatingSummary,
+  ReportInput,
+  Review,
+  ReviewInput,
+  SellerDashboard,
   AuctionDetail,
   SubscriptionInfo,
   SubscriptionPlan,
@@ -256,6 +265,7 @@ export function createApiClient(options: ApiClientOptions) {
       create: (input: ListingInput) => post<Listing>('/listings', input),
       update: (id: string, input: Partial<ListingInput>) => patch<Listing>(`/listings/${id}`, input),
       remove: (id: string) => authed<void>(`/listings/${id}`, { method: 'DELETE' }),
+      dashboard: () => authed<SellerDashboard>('/seller/dashboard'),
       /** The signed-in seller's own listings, hidden ones included. */
       mine: () => authed<ListingCard[]>('/seller/listings'),
     },
@@ -314,6 +324,33 @@ export function createApiClient(options: ApiClientOptions) {
         post<Order>(`/auctions/${id}/checkout`, { addressId, deliverySpeed }),
       /** Address of the live-updates socket for one auction. */
       socketUrl: (id: string) => `${base.replace(/^http/, 'ws')}/ws?auction=${id}`,
+    },
+
+    chats: {
+      /** Opens (or returns) the viewer's chat with the seller of a listing. */
+      start: (listingId: string) => post<ChatSummary>('/conversations', { listingId }),
+      list: () => authed<ChatSummary[]>('/conversations'),
+      unreadCount: () => authed<{ count: number }>('/conversations/unread-count'),
+      /** Opening a chat marks it read. */
+      messages: (id: string) => authed<{ chat: ChatSummary; messages: ChatMessage[] }>(`/conversations/${id}/messages`),
+      send: (id: string, input: { body?: string; imageId?: string }) => post<ChatMessage>(`/conversations/${id}/messages`, input),
+      uploadImage(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
+        const form = new FormData();
+        form.append('file', file as Blob);
+        return authed<UploadRef>('/uploads?purpose=chat_image', { method: 'POST', body: form });
+      },
+    },
+
+    reviews: {
+      /** Rates the other side of a completed order. */
+      create: (orderId: string, input: ReviewInput) => post<Review>(`/orders/${orderId}/review`, input),
+      async ofSeller(sellerId: string): Promise<RatingSummary & { reviews: Review[] }> {
+        return parse(await raw(`/sellers/${sellerId}/reviews`, { method: 'GET' }));
+      },
+    },
+
+    reports: {
+      create: (input: ReportInput) => post<{ id: string }>('/reports', input),
     },
 
     subscription: {
@@ -390,6 +427,9 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      listReports: (status: 'open' | 'resolved' | 'dismissed' = 'open') => authed<AdminReport[]>(`/admin/reports?status=${status}`),
+      closeReport: (id: string, status: 'resolved' | 'dismissed', note?: string) => post<AdminReport>(`/admin/reports/${id}/close`, { status, note }),
+      readChat: (id: string) => authed<AdminChat>(`/admin/conversations/${id}`),
       listPlans: () => authed<SubscriptionPlan[]>('/admin/subscription-plans'),
       createPlan: (input: SubscriptionPlanInput) => post<SubscriptionPlan>('/admin/subscription-plans', input),
       updatePlan: (id: string, input: SubscriptionPlanInput) => authed<SubscriptionPlan>(`/admin/subscription-plans/${id}`, { method: 'PUT', body: JSON.stringify(input) }),

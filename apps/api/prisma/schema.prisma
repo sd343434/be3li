@@ -69,6 +69,11 @@ model User {
   bids                 Bid[]
   auctionEntries       AuctionEntry[]
   subscription         Subscription?
+  buyingChats          Conversation[]      @relation("ConversationBuyer")
+  sellingChats         Conversation[]      @relation("ConversationSeller")
+  reviewsWritten       Review[]            @relation("ReviewAuthor")
+  reviewsReceived      Review[]            @relation("ReviewSubject")
+  reports              Report[]
   deliveries           Delivery[]
 
   @@map("users")
@@ -256,13 +261,16 @@ model Listing {
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
-  seller     User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  category   Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  media      ListingMedia[]
-  favorites  Favorite[]
-  cartItems  CartItem[]
-  orderItems OrderItem[]
-  auction    Auction?
+  seller        User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  category      Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  media         ListingMedia[]
+  favorites     Favorite[]
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  auction       Auction?
+  conversations Conversation[]
+  /// Times the public opened this listing.
+  viewCount     Int            @default(0) @map("view_count")
 
   @@index([status, market, createdAt])
   @@index([categoryId])
@@ -394,6 +402,7 @@ model Order {
   items    OrderItem[]
   payments Payment[]
   events   OrderEvent[]
+  reviews  Review[]
   shipment Delivery?
 
   @@index([buyerId, createdAt])
@@ -661,4 +670,83 @@ model SubscriptionPayment {
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
 
   @@map("subscription_payments")
+}
+
+/// A chat between one buyer and the seller of one listing.
+model Conversation {
+  id            String   @id @default(uuid()) @db.Uuid
+  listingId     String   @map("listing_id") @db.Uuid
+  buyerId       String   @map("buyer_id") @db.Uuid
+  sellerId      String   @map("seller_id") @db.Uuid
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  buyerReadAt   DateTime @default(now()) @map("buyer_read_at")
+  sellerReadAt  DateTime @default(now()) @map("seller_read_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  listing  Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyer    User      @relation("ConversationBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller   User      @relation("ConversationSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([listingId, buyerId])
+  @@index([buyerId, lastMessageAt])
+  @@index([sellerId, lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  senderId       String   @map("sender_id") @db.Uuid
+  /// Stored with phone numbers already hidden.
+  body           String
+  imageId        String?  @map("image_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+/// One side's rating of the other after a completed order.
+model Review {
+  id          String   @id @default(uuid()) @db.Uuid
+  orderId     String   @map("order_id") @db.Uuid
+  authorId    String   @map("author_id") @db.Uuid
+  subjectId   String   @map("subject_id") @db.Uuid
+  /// What the subject was in this order: seller | buyer
+  subjectRole String   @map("subject_role")
+  rating      Int
+  comment     String   @default("")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  order   Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  author  User  @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  subject User  @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, authorId])
+  @@index([subjectId, subjectRole])
+  @@map("reviews")
+}
+
+model Report {
+  id         String    @id @default(uuid()) @db.Uuid
+  reporterId String    @map("reporter_id") @db.Uuid
+  /// listing | user | message
+  targetType String    @map("target_type")
+  targetId   String    @map("target_id") @db.Uuid
+  reason     String
+  details    String    @default("")
+  /// open | resolved | dismissed
+  status     String    @default("open")
+  adminNote  String?   @map("admin_note")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  resolvedAt DateTime? @map("resolved_at")
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([reporterId, targetType, targetId])
+  @@map("reports")
 }

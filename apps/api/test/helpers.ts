@@ -60,7 +60,7 @@ export async function createTestApp() {
   const http = () => request(app.getHttpServer());
 
   async function resetDb() {
-    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, order_items, payments, order_events, courier_profiles, deliveries, wallet_transactions, subscription_plans, subscriptions, subscription_payments CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, order_items, payments, order_events, courier_profiles, deliveries, wallet_transactions, subscription_plans, subscriptions, subscription_payments, conversations, messages, reviews, reports CASCADE');
     sms.sent = [];
     payments.charges = [];
     payments.refunds = [];

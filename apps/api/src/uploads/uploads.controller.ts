@@ -24,7 +24,7 @@ import { assertAllowed } from '../auth/auth.guard';
 import { EXTENSIONS, sniffMime, UPLOAD_MAX_BYTES, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS } from './sniff';
 import { isMp4, mp4DurationSeconds } from './video';
 
-const PURPOSES = ['seller_document', 'listing_image', 'listing_video', 'delivery_proof'];
+const PURPOSES = ['seller_document', 'listing_image', 'listing_video', 'delivery_proof', 'chat_image'];
 const PUBLIC_PURPOSES = ['listing_image', 'listing_video'];
 
 /**
@@ -60,7 +60,7 @@ export class UploadsController {
     if (purpose !== 'seller_document' && mimeType === 'application/pdf') {
       throw new ApiError(400, 'upload_invalid', 'Photos must be images');
     }
-    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : 'documents';
+    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : purpose === 'chat_image' ? 'chats' : 'documents';
     return this.store(user, file, purpose, mimeType, `${folder}/${user.id}`, EXTENSIONS[mimeType]);
   }
 
@@ -92,8 +92,11 @@ export class UploadsController {
     const row = await this.prisma.upload.findUnique({ where: { id } });
     // Someone else's document looks exactly like a missing one.
     // Documents and delivery proofs are private; listing media has its own public route.
-    if (!row || PUBLIC_PURPOSES.includes(row.purpose) || (row.ownerId !== user.id && user.role !== 'admin')) {
-      throw new ApiError(404, 'not_found', 'File not found');
+    if (!row || PUBLIC_PURPOSES.includes(row.purpose)) throw new ApiError(404, 'not_found', 'File not found');
+    if (row.ownerId !== user.id && user.role !== 'admin') {
+      // A chat photo is also for the other person in that chat — and nobody else.
+      const shared = row.purpose === 'chat_image' && (await this.prisma.message.count({ where: { imageId: id, conversation: { OR: [{ buyerId: user.id }, { sellerId: user.id }] } } })) > 0;
+      if (!shared) throw new ApiError(404, 'not_found', 'File not found');
     }
     const data = await this.storage.get(row.storageKey);
     res
