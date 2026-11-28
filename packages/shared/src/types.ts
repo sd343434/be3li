@@ -86,6 +86,9 @@ export const API_ERROR_CODES = [
   'review_exists',
   'report_invalid',
   'banner_invalid',
+  'card_unavailable',
+  'topup_pending',
+  'topup_reviewed',
   'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
@@ -219,6 +222,8 @@ export const NOTIFICATION_TYPES = [
   'subscription_expired',
   'chat_message',
   'review_received',
+  'topup_approved',
+  'topup_rejected',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -372,6 +377,11 @@ export interface PublicSettings {
   sameDayExtraFee: number;
   /** Whether same-day delivery is offered at all. */
   sameDayEnabled: boolean;
+  /** Card payments need a gateway; while off, everything is paid from the wallet. */
+  cardPaymentsEnabled: boolean;
+  /** Where users transfer money to fill their wallet (CliQ alias), and the account holder's name. */
+  cliqAlias: string;
+  cliqName: string;
 }
 
 /** Everything the admin team can tune without a code change. */
@@ -890,4 +900,26 @@ export interface AdminBanner extends Banner {
   categoryNameEn: string | null;
   sortOrder: number;
   isActive: boolean;
+}
+
+// ---------- wallet top-up by transfer ----------
+
+/** A top-up the user paid by CliQ transfer, waiting for (or after) the admin team's check. */
+export interface TopUpRequest {
+  id: string;
+  amount: string;
+  /** What was actually credited, once approved. */
+  credited: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  /** The reason, when rejected. */
+  note: string | null;
+  createdAt: string;
+}
+
+export interface AdminTopUpRequest extends TopUpRequest {
+  /** A private upload: open with `downloadDocument`. */
+  receiptId: string;
+  userId: string;
+  userName: string;
+  userPhone: string;
 }

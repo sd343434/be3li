@@ -5,8 +5,8 @@ import { ApiClientError, errorKey, formatPrice, type AdminSettings, type Message
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
-type Draft = Record<Exclude<keyof AdminSettings, 'autoAssign' | 'sameDayEnabled'>, string> & { autoAssign: boolean; sameDayEnabled: boolean };
-type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled'>;
+type Draft = Record<Exclude<keyof AdminSettings, 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled'>, string> & { autoAssign: boolean; sameDayEnabled: boolean; cardPaymentsEnabled: boolean };
+type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled' | 'cliqAlias' | 'cliqName'>;
 interface NumberField {
   key: NumberKey;
   label: MessageKey;
@@ -60,6 +60,9 @@ export default function SettingsPage() {
     autoAssign: s.autoAssign,
     sameDayEnabled: s.sameDayEnabled,
     sameDayPlatformFee: String(s.sameDayPlatformFee),
+    cardPaymentsEnabled: s.cardPaymentsEnabled,
+    cliqAlias: s.cliqAlias,
+    cliqName: s.cliqName,
     auctionEntryPercent: String(s.auctionEntryPercent),
     auctionSellerPercentLow: String(s.auctionSellerPercentLow),
     auctionSellerPercentHigh: String(s.auctionSellerPercentHigh),
@@ -92,6 +95,9 @@ export default function SettingsPage() {
         autoAssign: draft.autoAssign,
         sameDayEnabled: draft.sameDayEnabled,
         sameDayPlatformFee: Number(draft.sameDayPlatformFee),
+        cardPaymentsEnabled: draft.cardPaymentsEnabled,
+        cliqAlias: draft.cliqAlias,
+        cliqName: draft.cliqName,
         auctionEntryPercent: Number(draft.auctionEntryPercent),
         auctionSellerPercentLow: Number(draft.auctionSellerPercentLow),
         auctionSellerPercentHigh: Number(draft.auctionSellerPercentHigh),
@@ -154,6 +160,19 @@ export default function SettingsPage() {
             {t('admin.autoAssign')}
           </label>
           <span className="hint">{t('admin.autoAssignHint')}</span>
+          <h2>{t('admin.cliqSection')}</h2>
+          <div className="field">
+            <label htmlFor="cliqAlias">{t('admin.cliqAlias')}</label>
+            <input id="cliqAlias" className="input ltr" value={draft.cliqAlias} maxLength={60} onChange={(e) => setDraft({ ...draft, cliqAlias: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="cliqName">{t('admin.cliqName')}</label>
+            <input id="cliqName" className="input" value={draft.cliqName} maxLength={60} onChange={(e) => setDraft({ ...draft, cliqName: e.target.value })} />
+          </div>
+          <label className="check">
+            <input id="cardPaymentsEnabled" type="checkbox" checked={draft.cardPaymentsEnabled} onChange={(e) => setDraft({ ...draft, cardPaymentsEnabled: e.target.checked })} />
+            {t('admin.cardPaymentsEnabled')}
+          </label>
           <h2>{t('admin.auctionFees')}</h2>
           <span className="hint">{t('admin.auctionFeesHint')}</span>
           {AUCTIONS.map(numberField)}

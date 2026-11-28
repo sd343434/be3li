@@ -148,7 +148,7 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Pays the entry fee that opens bidding for this user. */
-  async join(user: User, id: string, method: PaymentMethod = 'card'): Promise<AuctionDetail> {
+  async join(user: User, id: string, method?: PaymentMethod): Promise<AuctionDetail> {
     await this.tick();
     await this.entries.join(user, id, method);
     return this.get(id, user);

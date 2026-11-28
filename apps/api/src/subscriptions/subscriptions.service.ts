@@ -164,7 +164,8 @@ export class SubscriptionsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Subscribes, renews early, or switches plan: one paid month on the chosen plan. */
-  async subscribe(user: User, planId: string, method: PaymentMethod = 'card', autoRenew?: boolean): Promise<SubscriptionInfo> {
+  async subscribe(user: User, planId: string, requested?: PaymentMethod, autoRenew?: boolean): Promise<SubscriptionInfo> {
+    const method = await this.settings.paymentMethod(requested);
     if (user.role !== 'seller' || user.sellerStatus !== 'approved') throw new ApiError(403, 'seller_not_approved', 'Only approved sellers can subscribe');
     await this.tick(new Date(), user.id);
     const plan = await this.prisma.subscriptionPlan.findFirst({ where: { id: planId, isActive: true } });

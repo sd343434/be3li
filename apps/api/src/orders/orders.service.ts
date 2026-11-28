@@ -394,7 +394,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * order. If the charge fails the stock goes back; if confirming fails after a
    * successful charge, the charge is refunded.
    */
-  async payDeposit(user: User, id: string, method: PaymentMethod = 'card'): Promise<Order> {
+  async payDeposit(user: User, id: string, requested?: PaymentMethod): Promise<Order> {
+    const method = await this.settings.paymentMethod(requested);
     const order = await this.prisma.order.findFirst({ where: { id, buyerId: user.id }, include: { items: true } });
     if (!order) throw notFound();
     if (order.status === 'pending_deposit' && order.depositDueAt <= new Date()) {
@@ -456,7 +457,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Pays the remaining amount online, any time before delivery. Otherwise it is collected on delivery. */
-  async payRemaining(user: User, id: string, method: PaymentMethod = 'card'): Promise<Order> {
+  async payRemaining(user: User, id: string, requested?: PaymentMethod): Promise<Order> {
+    const method = await this.settings.paymentMethod(requested);
     const order = await this.prisma.order.findFirst({ where: { id, buyerId: user.id } });
     if (!order) throw notFound();
     const payable: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'picked_up', 'out_for_delivery'];

@@ -9,6 +9,8 @@ interface ShopValue {
   price(value: string | number): string;
   cartCount: number;
   refreshCart(): Promise<void>;
+  /** Card payments are off until a gateway is connected. */
+  cardEnabled: boolean;
 }
 const ShopContext = createContext<ShopValue | null>(null);
 
@@ -18,10 +20,11 @@ export function ShopProvider({ currency: initial, children }: { currency: string
   const { locale } = useI18n();
   const [currency, setCurrency] = useState(initial);
   const [cartCount, setCartCount] = useState(0);
+  const [cardEnabled, setCardEnabled] = useState(false);
 
   useEffect(() => {
-    if (!currency) void api.settings().then((s) => setCurrency(s.currency)).catch(() => undefined);
-  }, [api, currency]);
+    void api.settings().then((s) => (setCurrency(s.currency), setCardEnabled(s.cardPaymentsEnabled))).catch(() => undefined);
+  }, [api]);
 
   const refreshCart = useCallback(async () => {
     if (status !== 'signedIn') return setCartCount(0);
@@ -35,7 +38,7 @@ export function ShopProvider({ currency: initial, children }: { currency: string
     void refreshCart();
   }, [refreshCart]);
 
-  const value = useMemo(() => ({ price: (v: string | number) => formatPrice(v, currency, locale), cartCount, refreshCart }), [currency, locale, cartCount, refreshCart]);
+  const value = useMemo(() => ({ price: (v: string | number) => formatPrice(v, currency, locale), cartCount, refreshCart, cardEnabled }), [currency, locale, cartCount, refreshCart, cardEnabled]);
   return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;
 }
 
@@ -107,9 +110,21 @@ export function ListingTile({ listing }: { listing: ListingCard }) {
 export function PayMethod({ value, onChange, amount }: { value: PaymentMethod; onChange(method: PaymentMethod): void; amount: string | null }) {
   const { t } = useI18n();
   const { user } = useAuth();
-  const { price } = useShop();
+  const { price, cardEnabled } = useShop();
   const balance = user?.walletBalance ?? '0';
   const short = value === 'wallet' && amount !== null && Number(balance) < Number(amount);
+  useEffect(() => {
+    if (!cardEnabled && value === 'card') onChange('wallet');
+  }, [cardEnabled, value, onChange]);
+  if (!cardEnabled) {
+    return (
+      <div className="stack" data-testid="pay-wallet-only" style={{ gap: 'var(--space-xs)' }}>
+        <strong>{t('pay.fromWallet')} · {price(balance)}</strong>
+        <span className="hint">{t('cliq.walletOnly')}</span>
+        {short ? <span className="notice notice-error">{t('error.wallet_insufficient')}</span> : null}
+      </div>
+    );
+  }
   return (
     <div className="stack" style={{ gap: 'var(--space-sm)' }}>
       <strong>{t('pay.method')}</strong>

@@ -1,5 +1,7 @@
 import type {
   AdminBanner,
+  AdminTopUpRequest,
+  TopUpRequest,
   AdminChat,
   Banner,
   BannerInput,
@@ -376,6 +378,14 @@ export function createApiClient(options: ApiClientOptions) {
       get: () => authed<Wallet>('/wallet'),
       /** Adds money to the wallet through the payment gateway. */
       topUp: (amount: number) => post<Wallet>('/wallet/topup', { amount }),
+      /** After a CliQ transfer: the amount and a photo of the receipt, for the admin team to confirm. */
+      requestTopUp: (amount: number, receiptId: string) => post<TopUpRequest>('/wallet/topup-requests', { amount, receiptId }),
+      topUpRequests: () => authed<TopUpRequest[]>('/wallet/topup-requests'),
+      uploadReceipt(file: Blob | { uri: string; name: string; type: string }): Promise<UploadRef> {
+        const form = new FormData();
+        form.append('file', file as Blob);
+        return authed<UploadRef>('/uploads?purpose=transfer_receipt', { method: 'POST', body: form });
+      },
     },
 
     /** The courier app. */
@@ -435,6 +445,10 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      listTopUpRequests: (status: 'pending' | 'approved' | 'rejected' = 'pending') => authed<AdminTopUpRequest[]>(`/admin/topup-requests?status=${status}`),
+      /** Confirms the transfer and credits the wallet; pass the amount that actually arrived if it differs. */
+      approveTopUp: (id: string, amount?: number) => post<void>(`/admin/topup-requests/${id}/approve`, { amount }),
+      rejectTopUp: (id: string, reason: string) => post<void>(`/admin/topup-requests/${id}/reject`, { reason }),
       listBanners: () => authed<AdminBanner[]>('/admin/banners'),
       createBanner: (input: BannerInput) => post<AdminBanner>('/admin/banners', input),
       updateBanner: (id: string, input: Partial<BannerInput>) => patch<AdminBanner>(`/admin/banners/${id}`, input),

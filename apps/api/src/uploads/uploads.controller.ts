@@ -24,7 +24,7 @@ import { assertAllowed } from '../auth/auth.guard';
 import { EXTENSIONS, sniffMime, UPLOAD_MAX_BYTES, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS } from './sniff';
 import { isMp4, mp4DurationSeconds } from './video';
 
-const PURPOSES = ['seller_document', 'listing_image', 'listing_video', 'delivery_proof', 'chat_image', 'banner_image'];
+const PURPOSES = ['seller_document', 'listing_image', 'listing_video', 'delivery_proof', 'chat_image', 'banner_image', 'transfer_receipt'];
 const PUBLIC_PURPOSES = ['listing_image', 'listing_video', 'banner_image'];
 
 /**
@@ -62,7 +62,7 @@ export class UploadsController {
     if (purpose !== 'seller_document' && mimeType === 'application/pdf') {
       throw new ApiError(400, 'upload_invalid', 'Photos must be images');
     }
-    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : purpose === 'chat_image' ? 'chats' : purpose === 'banner_image' ? 'banners' : 'documents';
+    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : purpose === 'chat_image' ? 'chats' : purpose === 'banner_image' ? 'banners' : purpose === 'transfer_receipt' ? 'receipts' : 'documents';
     return this.store(user, file, purpose, mimeType, `${folder}/${user.id}`, EXTENSIONS[mimeType]);
   }
 

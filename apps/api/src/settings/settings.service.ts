@@ -27,6 +27,9 @@ export const DEFAULT_SETTINGS: AdminSettings = {
   sameDayPlatformFee: 0.5,
   courierSharePercent: 80,
   autoAssign: false,
+  cardPaymentsEnabled: false,
+  cliqAlias: '',
+  cliqName: '',
   auctionEntryPercent: 10,
   auctionSellerPercentLow: 5,
   auctionSellerPercentHigh: 3.5,
@@ -48,6 +51,9 @@ const KEYS: Record<keyof AdminSettings, string> = {
   autoAssign: 'auto_assign',
   sameDayEnabled: 'same_day_enabled',
   sameDayPlatformFee: 'same_day_platform_fee',
+  cardPaymentsEnabled: 'card_payments_enabled',
+  cliqAlias: 'cliq_alias',
+  cliqName: 'cliq_name',
   auctionEntryPercent: 'auction_entry_percent',
   auctionSellerPercentLow: 'auction_seller_percent_low',
   auctionSellerPercentHigh: 'auction_seller_percent_high',
@@ -56,7 +62,7 @@ const KEYS: Record<keyof AdminSettings, string> = {
   auctionBuyerPercentHigh: 'auction_buyer_percent_high',
 };
 
-type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled'>;
+type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled' | 'cliqAlias' | 'cliqName'>;
 
 const invalid = (message: string) => new ApiError(400, 'settings_invalid', message);
 
@@ -87,6 +93,10 @@ export class SettingsService {
       // On unless the admin team turned it off.
       sameDayEnabled: stored.get(KEYS.sameDayEnabled) !== false,
       sameDayPlatformFee: number('sameDayPlatformFee'),
+      // Off until a real payment gateway is connected: money comes in by transfer instead.
+      cardPaymentsEnabled: stored.get(KEYS.cardPaymentsEnabled) === true,
+      cliqAlias: typeof stored.get(KEYS.cliqAlias) === 'string' ? (stored.get(KEYS.cliqAlias) as string) : '',
+      cliqName: typeof stored.get(KEYS.cliqName) === 'string' ? (stored.get(KEYS.cliqName) as string) : '',
       auctionEntryPercent: number('auctionEntryPercent'),
       auctionSellerPercentLow: number('auctionSellerPercentLow'),
       auctionSellerPercentHigh: number('auctionSellerPercentHigh'),
@@ -96,9 +106,19 @@ export class SettingsService {
     };
   }
 
+  /**
+   * How a payment will be made. Without a card gateway everything is paid
+   * from the wallet, which is filled by a confirmed bank transfer.
+   */
+  async paymentMethod(requested?: 'card' | 'wallet'): Promise<'card' | 'wallet'> {
+    const { cardPaymentsEnabled } = await this.all();
+    if (requested === 'card' && !cardPaymentsEnabled) throw new ApiError(400, 'card_unavailable', 'Card payments are not available; pay from the wallet');
+    return requested ?? (cardPaymentsEnabled ? 'card' : 'wallet');
+  }
+
   async publicSettings(): Promise<PublicSettings> {
-    const { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled } = await this.all();
-    return { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled };
+    const { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled, cardPaymentsEnabled, cliqAlias, cliqName } = await this.all();
+    return { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled, cardPaymentsEnabled, cliqAlias, cliqName };
   }
 
   async update(input: Partial<AdminSettings>): Promise<AdminSettings> {
@@ -142,6 +162,16 @@ export class SettingsService {
     if (input.sameDayEnabled !== undefined) {
       if (typeof input.sameDayEnabled !== 'boolean') throw invalid('sameDayEnabled must be true or false');
       changes.push([KEYS.sameDayEnabled, input.sameDayEnabled]);
+    }
+    if (input.cardPaymentsEnabled !== undefined) {
+      if (typeof input.cardPaymentsEnabled !== 'boolean') throw invalid('cardPaymentsEnabled must be true or false');
+      changes.push([KEYS.cardPaymentsEnabled, input.cardPaymentsEnabled]);
+    }
+    for (const name of ['cliqAlias', 'cliqName'] as const) {
+      const value = input[name];
+      if (value === undefined) continue;
+      if (typeof value !== 'string' || value.trim().length > 60) throw invalid(`${name} must be a short text`);
+      changes.push([KEYS[name], value.trim()]);
     }
     if (input.autoAssign !== undefined) {
       if (typeof input.autoAssign !== 'boolean') throw invalid('autoAssign must be true or false');

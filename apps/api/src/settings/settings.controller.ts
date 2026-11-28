@@ -37,6 +37,15 @@ class UpdateSettingsDto {
   @IsOptional() @IsBoolean()
   sameDayEnabled?: boolean;
 
+  @IsOptional() @IsBoolean()
+  cardPaymentsEnabled?: boolean;
+
+  @IsOptional() @IsString() @Length(0, 60)
+  cliqAlias?: string;
+
+  @IsOptional() @IsString() @Length(0, 60)
+  cliqName?: string;
+
   @IsOptional() @IsNumber()
   sameDayPlatformFee?: number;
 

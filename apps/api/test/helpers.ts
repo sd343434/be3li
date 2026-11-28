@@ -60,7 +60,9 @@ export async function createTestApp() {
   const http = () => request(app.getHttpServer());
 
   async function resetDb() {
-    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, order_items, payments, order_events, courier_profiles, deliveries, wallet_transactions, subscription_plans, subscriptions, subscription_payments, conversations, messages, reviews, reports, banners CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, order_items, payments, order_events, courier_profiles, deliveries, wallet_transactions, subscription_plans, subscriptions, subscription_payments, conversations, messages, reviews, reports, banners, topup_requests CASCADE');
+    // The tests exercise card payments through the fake gateway; the real default is transfer-only.
+    await prisma.setting.create({ data: { key: 'card_payments_enabled', value: true } });
     sms.sent = [];
     payments.charges = [];
     payments.refunds = [];

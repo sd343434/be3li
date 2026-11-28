@@ -74,6 +74,7 @@ model User {
   reviewsWritten       Review[]            @relation("ReviewAuthor")
   reviewsReceived      Review[]            @relation("ReviewSubject")
   reports              Report[]
+  topUpRequests        TopUpRequest[]
   deliveries           Delivery[]
 
   @@map("users")
@@ -770,4 +771,26 @@ model Banner {
 
   @@index([placement, categoryId, isActive])
   @@map("banners")
+}
+
+/// A wallet top-up by bank transfer (CliQ): the user sends the receipt, the admin team confirms it by hand.
+model TopUpRequest {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// What the user says they transferred.
+  amount     Decimal   @db.Decimal(14, 3)
+  /// What the admin team confirmed arrived (set on approval).
+  credited   Decimal?  @db.Decimal(14, 3)
+  receiptId  String    @map("receipt_id") @db.Uuid
+  /// pending | approved | rejected
+  status     String    @default("pending")
+  note       String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+  reviewedAt DateTime? @map("reviewed_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("topup_requests")
 }

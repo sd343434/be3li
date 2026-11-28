@@ -34,7 +34,8 @@ export class AuctionEntries {
   }
 
   /** Pays the fee. Paying twice is impossible: one entry per bidder per auction. */
-  async join(user: User, auctionId: string, method: PaymentMethod = 'card'): Promise<void> {
+  async join(user: User, auctionId: string, requested?: PaymentMethod): Promise<void> {
+    const method = await this.settings.paymentMethod(requested);
     if (user.role !== 'buyer' && user.role !== 'seller') throw new ApiError(403, 'forbidden', 'Only buyers can enter an auction');
     const auction = await this.prisma.auction.findUnique({ where: { id: auctionId }, include: { listing: true } });
     if (!auction || auction.listing.status !== 'active') throw new ApiError(404, 'not_found', 'Auction not found');
