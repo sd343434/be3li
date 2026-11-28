@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button, colors, Direction, Field, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
-import { ApiClientError, AUCTION_ENTRY_PERCENT, conditionKey, errorKey, marketKey, type AuctionDetail, type AuctionStatus, type MessageKey, type PaymentMethod } from '@be3li/shared';
+import { ApiClientError, conditionKey, errorKey, marketKey, type AuctionDetail, type AuctionStatus, type MessageKey, type PaymentMethod } from '@be3li/shared';
 import { AddressPicker } from '../../features/AddressPicker';
 import { Countdown, useNow } from '../../features/Countdown';
 import { Badge } from '../../features/ListingCard';
@@ -271,7 +271,7 @@ export default function AuctionScreen() {
               {status === 'signedIn' && !mine.entered ? (
                 <View testID="entry" style={{ borderWidth: 1.5, borderColor: colors.auction, borderRadius: radius.card, padding: space.lg, gap: space.md }}>
                   <AppText style={{ fontFamily: fonts.heading, fontSize: 17 }}>{t('auction.entryTitle', { amount: price(detail.entryFee) })}</AppText>
-                  <AppText variant="muted" style={{ fontSize: 14, lineHeight: 22 }}>{t('auction.entryBody', { percent: AUCTION_ENTRY_PERCENT })}</AppText>
+                  <AppText variant="muted" style={{ fontSize: 14, lineHeight: 22 }}>{t('auction.entryBody', { percent: detail.entryPercent })}</AppText>
                   <PayMethod value={method} onChange={setMethod} amount={detail.entryFee} />
                   {error ? <Notice text={t(error)} /> : null}
                   <AuctionButton testID="enter-auction" label={t('auction.enter', { amount: price(detail.entryFee) })} onPress={join} loading={busy === 'join'} />
@@ -373,6 +373,10 @@ export default function AuctionScreen() {
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <AppText variant="muted">{t('auction.minIncrement')}</AppText>
               <AppText variant="label">{price(auction.minIncrement)}</AppText>
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <AppText variant="muted">{t('auction.buyerFee')}</AppText>
+              <AppText testID="buyer-fee" variant="label">{price(detail.buyerFee)}</AppText>
             </View>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <AppText variant="muted">{t('listing.seller')}</AppText>

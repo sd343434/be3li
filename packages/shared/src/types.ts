@@ -381,6 +381,15 @@ export interface AdminSettings extends PublicSettings {
   courierSharePercent: number;
   /** Offer new delivery tasks to the nearest available courier automatically. */
   autoAssign: boolean;
+  /** Entering an auction costs this share of its start price. */
+  auctionEntryPercent: number;
+  /** The platform's share of an auction sale, taken from the seller: below 500, and from 500 up. */
+  auctionSellerPercentLow: number;
+  auctionSellerPercentHigh: number;
+  /** The platform's fee on an auction's buyer: a flat amount below 100, then a share from 100 to 499, and from 500 up. */
+  auctionBuyerFlatFee: number;
+  auctionBuyerPercentMid: number;
+  auctionBuyerPercentHigh: number;
 }
 
 /** same_day: توصيل فوري خلال اليوم. next_day: توصيل ثاني يوم. */
@@ -449,7 +458,9 @@ export interface OrderAmounts {
   depositPercent: number;
   /** Paid online now. */
   depositAmount: string;
-  /** Paid online later or on delivery: items − deposit + delivery fee. */
+  /** Auction orders only: the platform's fee on the buyer ("0.000" otherwise). */
+  buyerFee: string;
+  /** Paid online later or on delivery: items − deposit + delivery fee (+ the auction buyer fee). */
   remainingAmount: string;
 }
 
@@ -622,8 +633,8 @@ export const AUCTION_DURATION_DAYS = [1, 3, 7, 14] as const;
 export const AUCTION_PAYMENT_WINDOW_MINUTES = 60;
 /** A bid this close to the end pushes the end back by the same amount. */
 export const AUCTION_EXTENSION_SECONDS = 120;
-/** Entering an auction costs this share of its start price. */
-export const AUCTION_ENTRY_PERCENT = 10;
+/** Price steps of the auction fees. */
+export const AUCTION_FEE_STEPS = [100, 500] as const;
 
 export type AuctionStatus = 'scheduled' | 'live' | 'awaiting_payment' | 'sold' | 'unsold' | 'cancelled';
 
@@ -668,6 +679,9 @@ export interface AuctionDetail {
   nextMinimum: string;
   /** Paid once to bid; returned unless the bidder wins and walks away. */
   entryFee: string;
+  entryPercent: number;
+  /** What the platform adds for the buyer at the current price (or at the amount offered to the viewer). */
+  buyerFee: string;
   /** For the signed-in viewer. */
   mine: {
     /** Paid the entry fee, so may bid. */

@@ -6,7 +6,9 @@ import { ENV, type Env } from '../config/env';
 import { auctionInfo, cardInclude, ListingsService, PUBLIC_LISTING, toCard } from '../listings/listings.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OrdersService } from '../orders/orders.service';
+import { auctionBuyerFee } from '../orders/money';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { AuctionEntries, entryFee } from './auction-entries';
 import { AuctionEvents } from './auction-events';
 import { invalid, money } from './auction-terms';
@@ -39,6 +41,7 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
     private readonly notifications: NotificationsService,
     private readonly events: AuctionEvents,
     private readonly entries: AuctionEntries,
+    private readonly settings: SettingsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -84,13 +87,16 @@ export class AuctionsService implements OnModuleInit, OnModuleDestroy {
     // The listing page rules decide who may see it (public, or its seller / an admin).
     const listing = await this.listings.get(auction.listingId, viewer, true);
     const offered = !!viewer && auction.status === 'awaiting_payment' && auction.offeredToId === viewer.id;
+    const settings = await this.settings.all();
     const order = offered ? await this.prisma.order.findFirst({ where: { auctionId: id, buyerId: viewer!.id, status: 'pending_deposit' } }) : null;
     return {
       listing,
       auction: auctionInfo(auction),
       bids: await this.bidsOf(id, viewer),
       nextMinimum: nextMinimum(auction).toFixed(3),
-      entryFee: entryFee(auction).toFixed(3),
+      entryFee: entryFee(auction, settings.auctionEntryPercent).toFixed(3),
+      entryPercent: settings.auctionEntryPercent,
+      buyerFee: auctionBuyerFee(offered ? auction.offeredAmount! : (auction.currentBid ?? auction.startPrice), settings).toFixed(3),
       mine: {
         entered: !!viewer && (await this.entries.entered(this.prisma, id, viewer.id)),
         highest: !!viewer && auction.bidCount > 0 && (await this.highestBidderId(id)) === viewer.id,

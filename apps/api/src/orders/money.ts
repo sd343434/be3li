@@ -26,6 +26,7 @@ export function deliveryFee(km: number, base: number, perKm: number): Dec {
 export interface Amounts {
   itemsTotal: Dec;
   deliveryFee: Dec;
+  buyerFee: Dec;
   depositAmount: Dec;
   remainingAmount: Dec;
   commissionAmount: Dec;
@@ -44,16 +45,38 @@ export function orderAmounts(input: {
   deliveryFee: Dec;
   depositPercent: number;
   commissionPercent: number;
+  /** Auction orders: the platform's fee on the buyer. */
+  buyerFee?: Dec;
 }): Amounts {
+  const buyerFee = input.buyerFee ?? new D(0);
   const itemsTotal = money(input.itemsTotal);
   const depositAmount = percentOf(itemsTotal, input.depositPercent);
   const commissionAmount = percentOf(itemsTotal, input.commissionPercent);
   return {
     itemsTotal,
     deliveryFee: input.deliveryFee,
+    buyerFee,
     depositAmount,
-    remainingAmount: money(itemsTotal.sub(depositAmount).add(input.deliveryFee)),
+    remainingAmount: money(itemsTotal.sub(depositAmount).add(input.deliveryFee).add(buyerFee)),
     commissionAmount,
     sellerPayout: money(itemsTotal.sub(commissionAmount)),
   };
+}
+
+export interface AuctionFeeRates {
+  auctionSellerPercentLow: number;
+  auctionSellerPercentHigh: number;
+  auctionBuyerFlatFee: number;
+  auctionBuyerPercentMid: number;
+  auctionBuyerPercentHigh: number;
+}
+
+/** The platform's share of an auction sale, from the seller: one rate below 500, a lower one from 500 up. */
+export const auctionSellerPercent = (price: Dec, rates: AuctionFeeRates): number =>
+  price.lt(500) ? rates.auctionSellerPercentLow : rates.auctionSellerPercentHigh;
+
+/** The platform's fee on an auction's buyer: flat below 100, a share from 100 to 499, a lower share from 500 up. */
+export function auctionBuyerFee(price: Dec, rates: AuctionFeeRates): Dec {
+  if (price.lt(100)) return money(new D(rates.auctionBuyerFlatFee));
+  return percentOf(price, price.lt(500) ? rates.auctionBuyerPercentMid : rates.auctionBuyerPercentHigh);
 }

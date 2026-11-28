@@ -159,6 +159,7 @@ export default function OrderScreen() {
       <View style={{ padding: space.lg, borderRadius: radius.card, backgroundColor: colors.bg }}>
         <MoneyRow label={t('checkout.items')} value={price(order.itemsTotal)} />
         {order.delivery ? <MoneyRow label={deliveryLabel(order.distanceKm)} value={price(order.deliveryFee)} /> : null}
+        {Number(order.buyerFee) > 0 ? <MoneyRow testID="buyer-fee" label={t('orders.auctionFee')} value={price(order.buyerFee)} /> : null}
         <MoneyRow label={t('orders.deposit', { percent: order.depositPercent })} value={price(order.depositAmount)} />
         <MoneyRow testID="order-remaining" strong label={t(order.remainingPaidVia === 'online' ? 'orders.remainingPaidOnline' : order.remainingPaidVia === 'cod' ? 'orders.remainingPaidCod' : 'orders.remaining')} value={price(order.remainingAmount)} />
         {isSeller && order.sellerPayout ? (

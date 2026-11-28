@@ -361,6 +361,8 @@ model Order {
   delivery          Boolean
   distanceKm        Float?      @map("distance_km")
   deliveryFee       Decimal     @default(0) @map("delivery_fee") @db.Decimal(14, 3)
+  /// Auction orders: the platform's fee on the buyer, paid with the remaining amount.
+  buyerFee          Decimal     @default(0) @map("buyer_fee") @db.Decimal(14, 3)
   depositPercent    Decimal     @map("deposit_percent") @db.Decimal(5, 2)
   depositAmount     Decimal     @map("deposit_amount") @db.Decimal(14, 3)
   // المتبقي = سعر البضاعة - العربون + رسوم التوصيل.

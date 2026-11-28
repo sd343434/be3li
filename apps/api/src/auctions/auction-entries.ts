@@ -9,15 +9,13 @@ import { WalletService } from '../wallet/wallet.service';
 
 type Tx = Prisma.TransactionClient;
 
-/** Entering an auction costs this share of its start price. */
-export const ENTRY_PERCENT = 10;
-
-export const entryFee = (auction: Pick<Auction, 'startPrice'>) =>
-  auction.startPrice.mul(ENTRY_PERCENT).div(100).toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
+/** Entering an auction costs a share of its start price (an admin setting, 10% by default). */
+export const entryFee = (auction: Pick<Auction, 'startPrice'>, percent: number) =>
+  auction.startPrice.mul(percent).div(100).toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
 
 /**
- * The entry fee: paid once to bid in an auction, returned to everyone who did
- * not win and to a winner whose order completes — and kept by the platform
+ * The entry fee: paid once to bid in an auction, returned (to the wallet) to
+ * everyone who did not win and to a winner whose order completes — and kept by the platform
  * when the winner does not pay within the hour or cancels the order.
  */
 @Injectable()
@@ -45,8 +43,8 @@ export class AuctionEntries {
       throw new ApiError(409, 'auction_not_live', 'This auction is not open');
     }
     if (await this.entered(this.prisma, auctionId, user.id)) return;
-    const amount = entryFee(auction);
-    const { currency } = await this.settings.all();
+    const { currency, auctionEntryPercent } = await this.settings.all();
+    const amount = entryFee(auction, auctionEntryPercent);
     const already = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
     if (method === 'wallet') {
@@ -71,16 +69,11 @@ export class AuctionEntries {
     }
   }
 
-  /** Gives one held fee back the way it was paid. */
+  /** Gives one held fee back — always into the bidder's wallet, however it was paid. */
   private async giveBack(tx: Tx, entry: AuctionEntry, title: string): Promise<void> {
     const moved = await tx.auctionEntry.updateMany({ where: { id: entry.id, status: 'held' }, data: { status: 'refunded', settledAt: new Date() } });
     if (moved.count === 0) return;
-    if (entry.provider === 'wallet') {
-      await this.wallet.move(tx, entry.userId, entry.amount, 'auction_entry_refund', { note: title });
-    } else if (entry.providerRef) {
-      const { currency } = await this.settings.all();
-      await this.payments.refund({ chargeRef: entry.providerRef, amount: entry.amount.toFixed(3), currency });
-    }
+    await this.wallet.move(tx, entry.userId, entry.amount, 'auction_entry_refund', { note: title });
   }
 
   /** Returns every fee still held for this auction, except (optionally) one bidder's. */

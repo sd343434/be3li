@@ -28,6 +28,14 @@ const SAME_DAY: NumberField[] = [
   { key: 'sameDayExtraFee', label: 'admin.sameDayExtraFee', step: '0.05' },
   { key: 'sameDayPlatformFee', label: 'admin.sameDayPlatformFee', step: '0.05', hint: 'admin.sameDayPlatformFeeHint' },
 ];
+const AUCTIONS: NumberField[] = [
+  { key: 'auctionEntryPercent', label: 'admin.auctionEntryPercent', step: '0.5' },
+  { key: 'auctionSellerPercentLow', label: 'admin.auctionSellerPercentLow', step: '0.5' },
+  { key: 'auctionSellerPercentHigh', label: 'admin.auctionSellerPercentHigh', step: '0.5' },
+  { key: 'auctionBuyerFlatFee', label: 'admin.auctionBuyerFlatFee', step: '0.05' },
+  { key: 'auctionBuyerPercentMid', label: 'admin.auctionBuyerPercentMid', step: '0.5' },
+  { key: 'auctionBuyerPercentHigh', label: 'admin.auctionBuyerPercentHigh', step: '0.5' },
+];
 const COURIERS: NumberField[] = [{ key: 'courierSharePercent', label: 'admin.courierSharePercent', step: '1', hint: 'admin.courierShareHint' }];
 
 /** العملة، العربون، العمولة، ورسوم التوصيل — بدون تحديث للكود. */
@@ -52,6 +60,12 @@ export default function SettingsPage() {
     autoAssign: s.autoAssign,
     sameDayEnabled: s.sameDayEnabled,
     sameDayPlatformFee: String(s.sameDayPlatformFee),
+    auctionEntryPercent: String(s.auctionEntryPercent),
+    auctionSellerPercentLow: String(s.auctionSellerPercentLow),
+    auctionSellerPercentHigh: String(s.auctionSellerPercentHigh),
+    auctionBuyerFlatFee: String(s.auctionBuyerFlatFee),
+    auctionBuyerPercentMid: String(s.auctionBuyerPercentMid),
+    auctionBuyerPercentHigh: String(s.auctionBuyerPercentHigh),
   });
 
   useEffect(() => {
@@ -78,6 +92,12 @@ export default function SettingsPage() {
         autoAssign: draft.autoAssign,
         sameDayEnabled: draft.sameDayEnabled,
         sameDayPlatformFee: Number(draft.sameDayPlatformFee),
+        auctionEntryPercent: Number(draft.auctionEntryPercent),
+        auctionSellerPercentLow: Number(draft.auctionSellerPercentLow),
+        auctionSellerPercentHigh: Number(draft.auctionSellerPercentHigh),
+        auctionBuyerFlatFee: Number(draft.auctionBuyerFlatFee),
+        auctionBuyerPercentMid: Number(draft.auctionBuyerPercentMid),
+        auctionBuyerPercentHigh: Number(draft.auctionBuyerPercentHigh),
       });
       setDraft(toDraft(next));
       setSaved(true);
@@ -134,6 +154,9 @@ export default function SettingsPage() {
             {t('admin.autoAssign')}
           </label>
           <span className="hint">{t('admin.autoAssignHint')}</span>
+          <h2>{t('admin.auctionFees')}</h2>
+          <span className="hint">{t('admin.auctionFeesHint')}</span>
+          {AUCTIONS.map(numberField)}
           <span className="hint" data-testid="delivery-example">
             {t('admin.deliveryExample', { fee: formatPrice(Number.isFinite(example) ? example : 0, draft.currency.trim().toUpperCase() || null, locale) })}
           </span>

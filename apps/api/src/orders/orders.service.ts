@@ -13,7 +13,7 @@ import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/payment.prov
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { WalletService } from '../wallet/wallet.service';
-import { deliveryFee, distanceKm, money, orderAmounts, percentOf, type Amounts } from './money';
+import { auctionBuyerFee, auctionSellerPercent, deliveryFee, distanceKm, money, orderAmounts, percentOf, type Amounts } from './money';
 
 type Tx = Prisma.TransactionClient;
 type FullOrder = DbOrder & {
@@ -228,7 +228,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         }
       }
       // A seller's own commission rate, when the admin team set one, replaces the general rate.
-      const commissionPercent = seller.commissionPercent?.toNumber() ?? settings.commissionPercent;
+      // An auction sale has its own rates, by the winning price.
+      const commissionPercent = auctionPrice ? auctionSellerPercent(auctionPrice, settings) : (seller.commissionPercent?.toNumber() ?? settings.commissionPercent);
       orders.push({
         sellerId: group.sellerId,
         sellerName: seller.businessName ?? seller.name ?? '',
@@ -245,6 +246,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           deliveryFee: fee,
           depositPercent: settings.depositPercent,
           commissionPercent,
+          buyerFee: auctionPrice ? auctionBuyerFee(auctionPrice, settings) : undefined,
         }),
       });
     }
@@ -271,6 +273,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         depositPercent: o.depositPercent,
         itemsTotal: o.amounts.itemsTotal.toFixed(3),
         deliveryFee: o.amounts.deliveryFee.toFixed(3),
+        buyerFee: o.amounts.buyerFee.toFixed(3),
         depositAmount: o.amounts.depositAmount.toFixed(3),
         remainingAmount: o.amounts.remainingAmount.toFixed(3),
       })),
@@ -731,6 +734,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       delivery: o.delivery,
       distanceKm: o.distanceKm,
       deliveryFee: o.deliveryFee.toFixed(3),
+      buyerFee: o.buyerFee.toFixed(3),
       depositPercent: o.depositPercent.toNumber(),
       depositAmount: o.depositAmount.toFixed(3),
       remainingAmount: o.remainingAmount.toFixed(3),

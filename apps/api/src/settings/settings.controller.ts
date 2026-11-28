@@ -39,6 +39,24 @@ class UpdateSettingsDto {
 
   @IsOptional() @IsNumber()
   sameDayPlatformFee?: number;
+
+  @IsOptional() @IsNumber()
+  auctionEntryPercent?: number;
+
+  @IsOptional() @IsNumber()
+  auctionSellerPercentLow?: number;
+
+  @IsOptional() @IsNumber()
+  auctionSellerPercentHigh?: number;
+
+  @IsOptional() @IsNumber()
+  auctionBuyerFlatFee?: number;
+
+  @IsOptional() @IsNumber()
+  auctionBuyerPercentMid?: number;
+
+  @IsOptional() @IsNumber()
+  auctionBuyerPercentHigh?: number;
 }
 
 @Controller()

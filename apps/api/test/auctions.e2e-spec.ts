@@ -411,7 +411,9 @@ describe('Auctions', () => {
       const order = (await checkout(omar, a.id)).body;
       await t.http().post(`/orders/${order.id}/pay-deposit`).set(omar.auth).send({ method: 'wallet' }).expect(200);
       expect(await balance(sara)).toBe('100.000');
-      expect(t.payments.refunds).toEqual([expect.objectContaining({ amount: '5.000' })]); // Lina's card
+      // Lina paid by card; hers comes back to her wallet too.
+      expect(await balance(lina)).toBe('105.000');
+      expect(t.payments.refunds).toHaveLength(0);
       expect((await entry(sara, a.id))!.status).toBe('refunded');
       expect((await entry(omar, a.id))!.status).toBe('held'); // the winner's stays until the order ends
     });
@@ -507,6 +509,54 @@ describe('Auctions', () => {
       expect(await balance(lina)).toBe('100.000');
       await lapse(a.id);
       expect((await row(a.id)).status).toBe('unsold');
+    });
+  });
+
+  describe('platform fees on an auction sale', () => {
+    const wonAt = async (amount: number, start = '50') => {
+      const a = await open({ startPrice: start, minIncrement: '1' });
+      await t.prisma.user.update({ where: { id: omar.id }, data: { walletBalance: 5000 } });
+      await bid(omar, a.id, amount).expect(200);
+      await finish(a.id);
+      const order = (await checkout(omar, a.id)).body;
+      return { ...a, order, db: await t.prisma.order.findUniqueOrThrow({ where: { id: order.id } }) };
+    };
+
+    it.each([
+      // winning price, buyer fee, seller percent, seller commission
+      [80, '1.000', 5, '4.000'],
+      [99, '1.000', 5, '4.950'],
+      [100, '2.500', 5, '5.000'],
+      [499, '12.475', 5, '24.950'],
+      [500, '10.000', 3.5, '17.500'],
+      [1200, '24.000', 3.5, '42.000'],
+    ])('at %d: buyer pays %s, seller pays %d%% (%s)', async (price, buyerFee, percent, commission) => {
+      const { order, db } = await wonAt(price);
+      expect(order.buyerFee).toBe(buyerFee);
+      expect(db.commissionPercent.toNumber()).toBe(percent);
+      expect(db.commissionAmount.toFixed(3)).toBe(commission);
+      // The buyer's fee rides on the remaining amount; the deposit stays 10% of the price.
+      expect(order.depositAmount).toBe((price / 10).toFixed(3));
+      expect(Number(order.remainingAmount)).toBeCloseTo(price - price / 10 + Number(order.deliveryFee) + Number(buyerFee), 3);
+      expect(db.sellerPayout.toFixed(3)).toBe((price - Number(commission)).toFixed(3));
+    });
+
+    it('shows the buyer fee on the auction page and follows the admin settings', async () => {
+      const a = await open({ startPrice: '200', minIncrement: '10' });
+      expect(await detail(a.id)).toMatchObject({ buyerFee: '5.000', entryFee: '20.000', entryPercent: 10 });
+      await t.http().patch('/admin/settings').set(admin.auth).send({ auctionEntryPercent: 5, auctionBuyerPercentMid: 3, auctionSellerPercentLow: 6 }).expect(200);
+      expect(await detail(a.id)).toMatchObject({ buyerFee: '6.000', entryFee: '10.000', entryPercent: 5 });
+      await join(sara, a.id).expect(200);
+      expect(await balance(sara)).toBe('90.000');
+      await t.http().patch('/admin/settings').set(admin.auth).send({ auctionEntryPercent: 0 }).expect(400);
+    });
+
+    it('does not touch ordinary orders', async () => {
+      const imageId = await image();
+      const listing = (await t.http().post('/listings').set(seller.auth).send({ categoryId, market: 'new', title: 'سماعات لاسلكية أصلية', description: 'سماعات بلوتوث جديدة مع كفالة سنة.', price: '700', city: 'عمّان', imageIds: [imageId] }).expect(201)).body;
+      const order = (await t.http().post('/orders').set(sara.auth).send({ items: [{ listingId: listing.id, quantity: 1 }], addressId: addr[sara.id] }).expect(201)).body[0];
+      expect(order.buyerFee).toBe('0.000');
+      expect((await t.prisma.order.findUniqueOrThrow({ where: { id: order.id } })).commissionPercent.toNumber()).toBe(0);
     });
   });
 

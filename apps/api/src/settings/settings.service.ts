@@ -27,6 +27,12 @@ export const DEFAULT_SETTINGS: AdminSettings = {
   sameDayPlatformFee: 0.5,
   courierSharePercent: 80,
   autoAssign: false,
+  auctionEntryPercent: 10,
+  auctionSellerPercentLow: 5,
+  auctionSellerPercentHigh: 3.5,
+  auctionBuyerFlatFee: 1,
+  auctionBuyerPercentMid: 2.5,
+  auctionBuyerPercentHigh: 2,
 };
 
 const KEYS: Record<keyof AdminSettings, string> = {
@@ -42,6 +48,12 @@ const KEYS: Record<keyof AdminSettings, string> = {
   autoAssign: 'auto_assign',
   sameDayEnabled: 'same_day_enabled',
   sameDayPlatformFee: 'same_day_platform_fee',
+  auctionEntryPercent: 'auction_entry_percent',
+  auctionSellerPercentLow: 'auction_seller_percent_low',
+  auctionSellerPercentHigh: 'auction_seller_percent_high',
+  auctionBuyerFlatFee: 'auction_buyer_flat_fee',
+  auctionBuyerPercentMid: 'auction_buyer_percent_mid',
+  auctionBuyerPercentHigh: 'auction_buyer_percent_high',
 };
 
 type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled'>;
@@ -75,6 +87,12 @@ export class SettingsService {
       // On unless the admin team turned it off.
       sameDayEnabled: stored.get(KEYS.sameDayEnabled) !== false,
       sameDayPlatformFee: number('sameDayPlatformFee'),
+      auctionEntryPercent: number('auctionEntryPercent'),
+      auctionSellerPercentLow: number('auctionSellerPercentLow'),
+      auctionSellerPercentHigh: number('auctionSellerPercentHigh'),
+      auctionBuyerFlatFee: number('auctionBuyerFlatFee'),
+      auctionBuyerPercentMid: number('auctionBuyerPercentMid'),
+      auctionBuyerPercentHigh: number('auctionBuyerPercentHigh'),
     };
   }
 
@@ -115,6 +133,12 @@ export class SettingsService {
     range('sameDayExtraFee', 0, 1000);
     range('courierSharePercent', 0, 100);
     range('sameDayPlatformFee', 0, 1000);
+    range('auctionEntryPercent', 1, 100);
+    range('auctionSellerPercentLow', 0, 50);
+    range('auctionSellerPercentHigh', 0, 50);
+    range('auctionBuyerFlatFee', 0, 1000);
+    range('auctionBuyerPercentMid', 0, 50);
+    range('auctionBuyerPercentHigh', 0, 50);
     if (input.sameDayEnabled !== undefined) {
       if (typeof input.sameDayEnabled !== 'boolean') throw invalid('sameDayEnabled must be true or false');
       changes.push([KEYS.sameDayEnabled, input.sameDayEnabled]);
