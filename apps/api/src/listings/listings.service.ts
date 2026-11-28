@@ -341,6 +341,7 @@ export class ListingsService {
       items: rows.map((l) => ({
         ...toCard(l),
         quantity: l.quantity,
+        description: l.description,
         seller: { id: l.seller.id, businessName: l.seller.businessName ?? l.seller.name ?? '', verified: l.seller.sellerStatus === 'approved' },
       })),
     };

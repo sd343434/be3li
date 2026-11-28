@@ -32,6 +32,10 @@ export default function Account() {
       <SellerStatusCard rejectReason={rejectReason} />
       <View style={{ gap: space.sm }}>
         <Button testID="open-wallet" variant="outline" label={`${t('wallet.title')} · ${price(user?.walletBalance ?? '0')}`} onPress={() => router.push('/wallet')} />
+        <Button testID="open-chats" variant="outline" label={t('chat.title')} onPress={() => router.push('/chats')} />
+        {user?.role === 'seller' && user.sellerStatus === 'approved' ? (
+          <Button testID="open-dashboard" variant="outline" label={t('dashb.title')} onPress={() => router.push('/dashboard')} />
+        ) : null}
         <Button testID="open-orders" variant="outline" label={t('orders.title')} onPress={() => router.push('/orders')} />
         {user?.role === 'seller' ? (
           <Button testID="open-incoming" variant="outline" label={t('orders.incoming')} onPress={() => router.push('/incoming')} />

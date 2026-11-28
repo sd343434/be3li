@@ -17,8 +17,8 @@ const shadow = { textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6, textSh
 
 function Action({ icon, label, onPress, active = false, testID }: { icon: IconName; label: string; onPress(): void; active?: boolean; testID?: string }) {
   return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={onPress} hitSlop={6} style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name={icon} color={active ? colors.brand : colors.white} fill={active ? colors.brand : 'none'} />
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={onPress} hitSlop={6} style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: 'rgba(255,255,255,0.28)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={22} color={active ? colors.brand : colors.white} fill={active ? colors.brand : 'none'} />
     </Pressable>
   );
 }
@@ -38,6 +38,7 @@ export default function Reels() {
   const [muted, setMuted] = useState(true);
   const [focused, setFocused] = useState(true);
   const [shared, setShared] = useState(false);
+  const [progress, setProgress] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -62,7 +63,10 @@ export default function Reels() {
 
   const onViewable = useRef(({ viewableItems }: { viewableItems: { index?: number | null }[] }) => {
     const first = viewableItems[0];
-    if (first?.index != null) setIndex(first.index);
+    if (first?.index != null) {
+      setIndex(first.index);
+      setProgress(0);
+    }
   }).current;
 
   async function share(reel: ReelItem) {
@@ -77,6 +81,15 @@ export default function Reels() {
       }
     } catch {
       // Sharing was dismissed.
+    }
+  }
+
+  async function message(reel: ReelItem) {
+    if (status !== 'signedIn') return router.push('/login');
+    try {
+      router.push(`/chat/${(await api.chats.start(reel.id)).id}`);
+    } catch {
+      // Own listing, or it just left the market: nothing to open.
     }
   }
 
@@ -137,7 +150,7 @@ export default function Reels() {
             return (
               <View testID="reel" style={{ height, backgroundColor: '#000' }}>
                 {mounted && item.videoId ? (
-                  <ReelVideo uri={api.mediaUrl(item.videoId)} coverUri={cover} active={active && focused} muted={muted} />
+                  <ReelVideo uri={api.mediaUrl(item.videoId)} coverUri={cover} active={active && focused} muted={muted} onProgress={setProgress} />
                 ) : cover ? (
                   <Image source={{ uri: cover }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
                 ) : null}
@@ -145,40 +158,53 @@ export default function Reels() {
                 {/* Touching the video turns the sound on or off. */}
                 <Pressable testID="reel-sound" accessibilityRole="button" accessibilityLabel={t('reels.tapForSound')} onPress={() => setMuted((m) => !m)} style={{ position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 }} />
                 {muted && active ? (
-                  <View pointerEvents="none" style={{ position: 'absolute', top: 64, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 }}>
+                  <View pointerEvents="none" style={{ position: 'absolute', top: 124, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 }}>
                     <Text style={{ fontFamily: fonts.button, fontSize: 12, color: colors.white }}>{t('reels.tapForSound')}</Text>
                   </View>
                 ) : null}
 
-                <View style={{ position: 'absolute', bottom: 250, end: space.md, gap: space.md }}>
-                  <Action testID="reel-like" icon="heart" label={t('reels.like')} active={liked} onPress={() => (status === 'signedIn' ? void toggleFavorite(item.id) : router.push('/login'))} />
-                  <Action testID="reel-share" icon="back" label={t('reels.share')} onPress={() => share(item)} />
-                </View>
-
-                <View style={{ position: 'absolute', bottom: 0, start: 0, end: 0, padding: space.lg, gap: space.sm, backgroundColor: 'rgba(0,0,0,0.35)' }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                    <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>
-                      <Text style={{ fontFamily: fonts.heading, fontSize: 14, color: colors.ink }}>{item.seller.businessName.trim().charAt(0)}</Text>
-                    </View>
-                    <Text style={[{ fontFamily: fonts.button, fontSize: 15, color: colors.white }, shadow]}>{item.seller.businessName}</Text>
-                    {item.seller.verified ? (
-                      <View style={{ backgroundColor: 'rgba(255,255,255,0.22)', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 }}>
-                        <Text style={{ fontFamily: fonts.button, fontSize: 11, color: colors.white }}>{t('listing.verified')}</Text>
-                      </View>
-                    ) : null}
+                {/* Who is selling, at the top. */}
+                <Pressable accessibilityRole="link" onPress={() => router.push(`/listing/${item.id}`)} style={{ position: 'absolute', top: 64, start: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brand, borderWidth: 2, borderColor: colors.white, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: fonts.heading, fontSize: 18, color: colors.ink }}>{item.seller.businessName.trim().charAt(0)}</Text>
                   </View>
-                  <Pressable accessibilityRole="link" onPress={() => router.push(`/listing/${item.id}`)}>
-                    <Text testID="reel-title" numberOfLines={2} style={[{ fontFamily: fonts.heading, fontSize: 20, lineHeight: 30, color: colors.white, textAlign: 'auto' }, shadow]}>{item.title}</Text>
-                  </Pressable>
-                  {item.deliveryEnabled ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Icon name="truck" size={18} color={colors.brand} />
-                      <Text style={{ fontFamily: fonts.text, fontSize: 14, color: colors.white }}>{t('listing.badgeDelivery')}</Text>
+                  <View>
+                    <Text style={[{ fontFamily: fonts.button, fontSize: 15, color: colors.white }, shadow]}>{item.seller.businessName}</Text>
+                    {item.seller.verified ? <Text style={[{ fontFamily: fonts.text, fontSize: 12, color: colors.white, opacity: 0.85 }, shadow]}>{`✓ ${t('listing.verified')}`}</Text> : null}
+                  </View>
+                </Pressable>
+
+                <View pointerEvents="box-none" style={{ position: 'absolute', bottom: 0, start: 0, end: 0, padding: space.lg, paddingTop: space.xl, gap: space.md, backgroundColor: 'rgba(11,15,25,0.38)' }}>
+                  <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.md }}>
+                    {/* Headline and a line of description, large over the video. */}
+                    <Pressable accessibilityRole="link" onPress={() => router.push(`/listing/${item.id}`)} style={{ flex: 1, gap: space.xs }}>
+                      <Text testID="reel-title" numberOfLines={2} style={[{ fontFamily: fonts.heading, fontSize: 26, lineHeight: 38, color: colors.white, textAlign: 'auto' }, shadow]}>{item.title}</Text>
+                      <Text numberOfLines={2} style={[{ fontFamily: fonts.text, fontSize: 14, lineHeight: 22, color: colors.white, opacity: 0.92, textAlign: 'auto' }, shadow]}>{item.description}</Text>
+                    </Pressable>
+                    <View style={{ gap: space.sm }}>
+                      <Action testID="reel-chat" icon="chat" label={t('chat.withSeller')} onPress={() => void message(item)} />
+                      <Action testID="reel-share" icon="share" label={t('reels.share')} onPress={() => share(item)} />
+                      <Action testID="reel-like" icon="heart" label={t('reels.like')} active={liked} onPress={() => (status === 'signedIn' ? void toggleFavorite(item.id) : router.push('/login'))} />
                     </View>
-                  ) : null}
-                  <Pressable testID="reel-buy" accessibilityRole="button" onPress={() => buy(item)} style={{ minHeight: 52, borderRadius: radius.button, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontFamily: fonts.button, fontSize: 17, color: colors.ink }}>{`${t('listing.buyNow')} · ${price(item.price)}`}</Text>
-                  </Pressable>
+                  </View>
+
+                  {/* How far the video is. */}
+                  <View pointerEvents="none" style={{ height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)', direction: 'ltr' }}>
+                    <View testID="reel-progress" style={{ width: `${Math.round((active ? progress : 0) * 100)}%`, height: 3, borderRadius: 2, backgroundColor: colors.white }} />
+                  </View>
+
+                  {/* The product, its price, and one button to buy it. */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                    {cover ? <Image source={{ uri: cover }} style={{ width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: colors.white, backgroundColor: colors.bg }} /> : null}
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={[{ fontFamily: fonts.button, fontSize: 14, color: colors.white, textAlign: 'auto' }, shadow]}>{item.title}</Text>
+                      {item.deliveryEnabled ? <Text style={[{ fontFamily: fonts.text, fontSize: 12, color: colors.white, opacity: 0.85, textAlign: 'auto' }, shadow]}>{t('listing.badgeDelivery')}</Text> : null}
+                    </View>
+                    <Text style={[{ fontFamily: fonts.heading, fontSize: 19, color: colors.white }, shadow]}>{price(item.price)}</Text>
+                    <Pressable testID="reel-buy" accessibilityRole="button" accessibilityLabel={`${t('listing.buyNow')} ${price(item.price)}`} onPress={() => buy(item)} style={{ minHeight: 48, paddingHorizontal: space.xl, borderRadius: radius.pill, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' }}>
+                      <Text style={{ fontFamily: fonts.button, fontSize: 16, color: colors.ink }}>{t('listing.buyNow')}</Text>
+                    </Pressable>
+                  </View>
                 </View>
               </View>
             );
@@ -186,7 +212,7 @@ export default function Reels() {
         />
       )}
       {shared ? (
-        <View pointerEvents="none" style={{ position: 'absolute', bottom: 320, alignSelf: 'center', backgroundColor: colors.white, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6 }}>
+        <View pointerEvents="none" style={{ position: 'absolute', bottom: 260, alignSelf: 'center', backgroundColor: colors.white, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6 }}>
           <Text style={{ fontFamily: fonts.button, fontSize: 13, color: colors.ink }}>{t('reels.shared')}</Text>
         </View>
       ) : null}

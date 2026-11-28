@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, Button, colors, Direction, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
 import { ApiClientError, conditionKey, errorKey, marketKey, type Listing, type MessageKey } from '@be3li/shared';
 import { Badge } from '../../features/ListingCard';
+import { ReportButton } from '../../features/Report';
+import { RatingLine } from '../../features/Stars';
 import { ReelVideo } from '../../features/ReelVideo';
 import { usePlatform } from '../../features/platform';
 
@@ -83,6 +85,15 @@ export default function ListingScreen() {
     }
   }
 
+  async function messageSeller() {
+    if (status !== 'signedIn') return router.push('/login');
+    try {
+      router.push(`/chat/${(await api.chats.start(listing!.id)).id}`);
+    } catch (e) {
+      setCartError(e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
+    }
+  }
+
   function buyNow() {
     if (status !== 'signedIn') return router.push('/login');
     setCheckoutItems([{ listingId: listing!.id, quantity: 1 }]);
@@ -123,6 +134,12 @@ export default function ListingScreen() {
               <AppText style={{ color: colors.white, fontSize: 12, lineHeight: 18, fontFamily: fonts.button }}>{`\u2066${photo + 1} / ${listing.imageIds.length}\u2069`}</AppText>
             </View>
           ) : null}
+          {listing.isRealEstate ? (
+            <View testID="views-pill" style={{ position: 'absolute', bottom: space.md, start: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.white, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6 }}>
+              <Icon name="search" size={16} color={colors.ink} />
+              <AppText style={{ fontFamily: fonts.button, fontSize: 13 }}>{t('dashb.viewsCount', { count: listing.viewCount })}</AppText>
+            </View>
+          ) : null}
           <View style={{ position: 'absolute', top: insets.top + space.sm, start: space.md, end: space.md, flexDirection: 'row', justifyContent: 'space-between' }}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('admin.back')} onPress={back} style={round}>
               <View style={{ transform: [{ scaleX: rtl ? 1 : -1 }] }}>
@@ -151,12 +168,20 @@ export default function ListingScreen() {
               {listing.deliveryEnabled ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
               {listing.isRealEstate ? <Badge label={t('listing.badgeRealEstate')} tone="muted" /> : null}
             </View>
-            <AppText variant="heading" accessibilityRole="header" style={{ fontSize: 24, lineHeight: 36 }}>
-              {listing.title}
-            </AppText>
-            <AppText testID="listing-price" style={{ fontFamily: fonts.heading, fontSize: 24, lineHeight: 36, color: colors.brandText }}>
-              {price(listing.price)}
-            </AppText>
+            <View style={listing.isRealEstate ? { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.md } : undefined}>
+              <AppText variant="heading" accessibilityRole="header" style={{ fontSize: listing.isRealEstate ? 20 : 24, lineHeight: listing.isRealEstate ? 32 : 36, flexShrink: 1 }}>
+                {listing.title}
+              </AppText>
+              <AppText testID="listing-price" style={{ fontFamily: fonts.heading, fontSize: listing.isRealEstate ? 20 : 24, lineHeight: listing.isRealEstate ? 32 : 36, color: colors.brandText }}>
+                {price(listing.price)}
+              </AppText>
+            </View>
+            {listing.isRealEstate ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name="pin" size={18} color={colors.used} />
+                <AppText variant="muted">{listing.city}</AppText>
+              </View>
+            ) : null}
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: colors.bg, borderRadius: radius.card, padding: space.lg }}>
@@ -171,8 +196,32 @@ export default function ListingScreen() {
                   <AppText style={{ fontSize: 13, lineHeight: 20, color: colors.usedText }}>{t('listing.verified')}</AppText>
                 </View>
               ) : null}
+              <RatingLine rating={listing.seller.rating} count={listing.seller.ratingCount} />
             </View>
+            {mine ? null : (
+              <Pressable testID="message-seller" accessibilityRole="button" accessibilityLabel={t('chat.withSeller')} onPress={messageSeller} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: colors.ink }}>
+                <Icon name="chat" size={18} color={colors.white} />
+                <AppText style={{ fontFamily: fonts.button, fontSize: 13, color: colors.white }}>{t('chat.withSeller')}</AppText>
+              </Pressable>
+            )}
           </View>
+
+          {listing.isRealEstate ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+              {listing.attributesSchema
+                .filter((field) => listing.attributes[field.key] !== undefined)
+                .map((field) => {
+                  const raw = listing.attributes[field.key];
+                  const option = field.options?.find((o) => o.value === raw);
+                  return (
+                    <View key={field.key} testID="spec-tile" style={{ minWidth: 104, padding: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, gap: 2 }}>
+                      <AppText style={{ fontFamily: fonts.heading, fontSize: 17 }}>{option ? name({ nameAr: option.labelAr, nameEn: option.labelEn }) : `${raw}${field.unit ? ` ${field.unit}` : ''}`}</AppText>
+                      <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{name({ nameAr: field.labelAr, nameEn: field.labelEn })}</AppText>
+                    </View>
+                  );
+                })}
+            </ScrollView>
+          ) : null}
 
           <View>
             <AppText variant="title" style={{ fontSize: 18 }}>{t('listing.details')}</AppText>
@@ -194,6 +243,7 @@ export default function ListingScreen() {
             <AppText variant="title" style={{ fontSize: 18 }}>{t('listing.description')}</AppText>
             <AppText>{listing.description}</AppText>
           </View>
+          {mine || status !== 'signedIn' ? null : <ReportButton targetType="listing" targetId={listing.id} label="report.listing" />}
         </View>
       </ScrollView>
 

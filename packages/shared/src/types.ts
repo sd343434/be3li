@@ -331,6 +331,7 @@ export interface Listing extends ListingCard {
 /** A reel in the feed: the card plus what the full-screen player shows. */
 export interface ReelItem extends ListingCard {
   quantity: number;
+  description: string;
   seller: { id: string; businessName: string; verified: boolean };
 }
 

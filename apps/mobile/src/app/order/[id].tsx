@@ -9,6 +9,7 @@ import { MoneyRow } from '../../features/Money';
 import { statusTone } from '../../features/OrderList';
 import { PayMethod, walletShort } from '../../features/PayMethod';
 import { usePlatform } from '../../features/platform';
+import { Stars } from '../../features/Stars';
 
 const DELIVERY_STEPS: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'picked_up', 'out_for_delivery', 'delivered', 'completed'];
 const PICKUP_STEPS: OrderStatus[] = ['deposit_paid', 'seller_confirmed', 'delivered', 'completed'];
@@ -21,6 +22,9 @@ export default function OrderScreen() {
   const { price, deliveryLabel } = usePlatform();
   const [order, setOrder] = useState<Order | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState('');
+  const [reviewed, setReviewed] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   const [form, setForm] = useState<'cancel' | 'issue' | null>(null);
   const [reason, setReason] = useState('');
@@ -233,6 +237,38 @@ export default function OrderScreen() {
           {canCancel ? <Button testID="cancel-order" variant="text" label={t('orders.cancel')} onPress={() => setForm('cancel')} /> : null}
         </View>
       )}
+
+      {/* After the sale went through, each side rates the other once. */}
+      {order.status === 'completed' && (isBuyer || isSeller) ? (
+        reviewed || order.reviewed ? (
+          reviewed ? <Notice tone="success" text={t('review.thanks')} /> : null
+        ) : (
+          <View testID="review-form" style={{ borderWidth: 1, borderColor: colors.border, borderRadius: radius.card, padding: space.lg, gap: space.md }}>
+            <AppText variant="label" style={{ fontSize: 16 }}>{t(isBuyer ? 'review.rateSeller' : 'review.rateBuyer')}</AppText>
+            <Stars value={stars} onChange={setStars} size={34} />
+            <Field testID="review-comment" label={t('review.comment')} value={comment} onChangeText={setComment} multiline maxLength={500} style={{ minHeight: 80, paddingVertical: space.md, textAlignVertical: 'top' }} />
+            <Button
+              testID="review-send"
+              variant="ink"
+              label={t('review.send')}
+              loading={busy}
+              disabled={stars < 1}
+              onPress={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  await api.reviews.create(order.id, { rating: stars, comment });
+                  setReviewed(true);
+                } catch (e) {
+                  setError(e instanceof ApiClientError ? errorKey(e.code) : 'error.internal_error');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          </View>
+        )
+      ) : null}
     </ListScreen>
   );
 }

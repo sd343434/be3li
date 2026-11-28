@@ -1,7 +1,7 @@
 import Svg, { Circle, Path } from 'react-native-svg';
 import { colors } from './theme';
 
-export type IconName = 'home' | 'reels' | 'plus' | 'auction' | 'account' | 'bell' | 'box' | 'cart' | 'minus' | 'heart' | 'search' | 'sliders' | 'close' | 'image' | 'truck' | 'trash' | 'chevron' | 'back' | 'pin' | 'file' | 'check' | 'shield';
+export type IconName = 'home' | 'reels' | 'plus' | 'auction' | 'account' | 'bell' | 'box' | 'cart' | 'minus' | 'heart' | 'search' | 'sliders' | 'close' | 'image' | 'truck' | 'trash' | 'chevron' | 'back' | 'pin' | 'file' | 'check' | 'shield' | 'chat' | 'star' | 'flag' | 'send' | 'share' | 'chart';
 
 /** Outline icons, 2px stroke on a 24px grid (وثيقة المنتج، القسم 8). */
 const PATHS: Record<IconName, string[]> = {
@@ -25,6 +25,12 @@ const PATHS: Record<IconName, string[]> = {
   pin: ['M12 21 C12 21 5 14.5 5 9.5 A7 7 0 0 1 19 9.5 C19 14.5 12 21 12 21 Z', 'M12 7.5 A2.2 2.2 0 1 1 11.99 7.5'],
   file: ['M7 3 H14 L18 7 V21 H7 Z', 'M14 3 V7 H18', 'M10 13 H15', 'M10 17 H15'],
   check: ['M5 12.5 L10 17.5 L19 7'],
+  chat: ['M5 5 H19 A1 1 0 0 1 20 6 V16 A1 1 0 0 1 19 17 H10 L5 21 V17 A1 1 0 0 1 4 16 V6 A1 1 0 0 1 5 5 Z'],
+  star: ['M12 3.5 L14.6 9 L20.5 9.7 L16.1 13.8 L17.3 19.7 L12 16.8 L6.7 19.7 L7.9 13.8 L3.5 9.7 L9.4 9 Z'],
+  flag: ['M6 21 V4', 'M6 4 H18 L15.5 8.5 L18 13 H6'],
+  send: ['M4 12 L20 4 L14 20 L11.5 13.5 Z', 'M11.5 13.5 L20 4'],
+  share: ['M14 5 L20 11 L14 17', 'M20 11 H10 A6 6 0 0 0 4 17 V19'],
+  chart: ['M5 20 V11', 'M12 20 V4', 'M19 20 V14'],
   shield: ['M12 3 L19 6 V11 C19 15.5 16 19 12 21 C8 19 5 15.5 5 11 V6 Z', 'M9 12 L11.2 14.2 L15 10'],
   box: ['M4 8 L12 4 L20 8 V16 L12 20 L4 16 Z', 'M4 8 L12 12 L20 8', 'M12 12 V20'],
 };

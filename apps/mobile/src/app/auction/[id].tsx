@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppText, Button, colors, Direction, Field, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
+import { AppText, Button, colors, Direction, fonts, Icon, Notice, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
 import { ApiClientError, conditionKey, errorKey, marketKey, type AuctionDetail, type AuctionStatus, type MessageKey, type PaymentMethod } from '@be3li/shared';
 import { AddressPicker } from '../../features/AddressPicker';
 import { Countdown, useNow } from '../../features/Countdown';
@@ -20,8 +20,9 @@ const STATUS: Record<AuctionStatus, MessageKey> = {
   cancelled: 'auction.cancelled',
 };
 
-/** Purple action button; the auction's own colour, never used for anything else. */
+/** The auction's wide action pill: gavel on one side, the label, and arrows pointing onward. */
 function AuctionButton({ label, onPress, disabled, loading, testID }: { label: string; onPress(): void; disabled?: boolean; loading?: boolean; testID?: string }) {
+  const { rtl } = useI18n();
   return (
     <Pressable
       testID={testID}
@@ -29,9 +30,19 @@ function AuctionButton({ label, onPress, disabled, loading, testID }: { label: s
       accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
       disabled={disabled || loading}
       onPress={onPress}
-      style={{ minHeight: 52, borderRadius: radius.button, backgroundColor: colors.auction, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, opacity: disabled ? 0.5 : 1 }}
+      style={{ minHeight: 64, borderRadius: 32, backgroundColor: colors.auction, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: 10, opacity: disabled ? 0.5 : 1 }}
     >
-      {loading ? <ActivityIndicator color={colors.white} /> : <Text style={{ fontFamily: fonts.button, fontSize: 16, color: colors.white }}>{label}</Text>}
+      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' }}>
+        {loading ? <ActivityIndicator color={colors.auction} /> : <Icon name="auction" size={22} color={colors.auction} />}
+      </View>
+      <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.heading, fontSize: 17, color: colors.white, textAlign: 'center' }}>{label}</Text>
+      <View style={{ width: 44, flexDirection: 'row', justifyContent: 'center', transform: [{ scaleX: rtl ? -1 : 1 }] }}>
+        {[0.45, 0.7, 1].map((opacity) => (
+          <View key={opacity} style={{ marginHorizontal: -5, opacity }}>
+            <Icon name="chevron" size={20} color={colors.white} />
+          </View>
+        ))}
+      </View>
     </Pressable>
   );
 }
@@ -135,7 +146,12 @@ export default function AuctionScreen() {
   const live = auction.status === 'live' && now < endsAt;
   const iBid = bids.some((b) => b.mine);
   const increment = Number(auction.minIncrement);
-  const quick = [0, 1, 2].map((steps) => Number((Number(detail.nextMinimum) + steps * increment).toFixed(3)));
+  /** One increment up or down, never below the lowest bid allowed. */
+  const step = (direction: 1 | -1) => {
+    touched.current = true;
+    const next = Math.max(Number(detail.nextMinimum), Number((Number(amount || detail.nextMinimum) + direction * increment).toFixed(3)));
+    setAmount(String(next));
+  };
   const buyNowOpen = live && auction.buyNowPrice !== null && (auction.currentBid === null || Number(auction.currentBid) < Number(auction.buyNowPrice));
   const date = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-u-nu-latn' : 'en', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
 
@@ -213,32 +229,33 @@ export default function AuctionScreen() {
             <AppText variant="title" accessibilityRole="header">{listing.title}</AppText>
           </View>
 
-          {/* The heart of the page: price on one side, clock on the other. */}
-          <View testID="auction-panel" style={{ backgroundColor: TINT, borderRadius: radius.card, padding: space.lg, gap: space.md }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="muted" style={{ fontSize: 13 }}>{t(auction.currentBid ? 'auction.currentBid' : 'auction.startPrice')}</AppText>
-                <Text testID="current-bid" style={{ fontFamily: fonts.heading, fontSize: 28, lineHeight: 40, color: colors.auction }}>
-                  {price(auction.currentBid ?? auction.startPrice)}
-                </Text>
-                <AppText testID="bid-count" variant="muted" style={{ fontSize: 13 }}>
-                  {auction.bidCount > 0 ? t('auction.bidCount', { count: auction.bidCount }) : t('auction.noBids')}
-                </AppText>
+          {/* The numbers that matter, side by side: highest bid, bids, time left. */}
+          <View testID="auction-panel" style={{ borderRadius: radius.section, borderWidth: 1.5, borderColor: '#D9CCFA', backgroundColor: colors.surface, padding: space.lg, gap: space.md }}>
+            <View style={{ flexDirection: 'row', alignItems: 'stretch' }}>
+              <View style={{ flex: 1.3, gap: 2 }}>
+                <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{t(auction.currentBid ? 'auction.currentBid' : 'auction.startPrice')}</AppText>
+                <Text testID="current-bid" numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: fonts.heading, fontSize: 24, lineHeight: 36, color: colors.auction }}>{price(auction.currentBid ?? auction.startPrice)}</Text>
               </View>
-              <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.md }} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{t('auction.bidsLabel')}</AppText>
+                <AppText testID="bid-count" style={{ fontFamily: fonts.heading, fontSize: 16, lineHeight: 36 }}>{auction.bidCount > 0 ? t('auction.bidCount', { count: auction.bidCount }) : '—'}</AppText>
+              </View>
+              <View style={{ width: 1, backgroundColor: colors.border, marginHorizontal: space.md }} />
+              <View style={{ flex: 1.2, gap: 2, alignItems: 'flex-end' }}>
                 {live || auction.status === 'scheduled' ? (
                   <>
-                    <AppText variant="muted" style={{ fontSize: 13 }}>{t(live ? 'auction.endsIn' : 'auction.startsIn')}</AppText>
-                    <Countdown testID="countdown" until={live ? auction.endsAt : auction.startsAt} style={{ fontSize: 20, lineHeight: 32, color: colors.ink }} />
+                    <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18 }}>{t(live ? 'auction.endsIn' : 'auction.startsIn')}</AppText>
+                    <Countdown testID="countdown" until={live ? auction.endsAt : auction.startsAt} style={{ fontSize: 15, lineHeight: 36, color: colors.ink }} />
                   </>
-                ) : null}
-                <View testID="auction-status" style={{ backgroundColor: live ? colors.auction : colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 }}>
-                  <Text style={{ fontFamily: fonts.button, fontSize: 12, color: colors.white }}>
-                    {t(auction.status === 'live' && !live ? 'auction.ended' : STATUS[auction.status])}
-                  </Text>
-                </View>
+                ) : (
+                  <View testID="auction-status" style={{ backgroundColor: colors.ink, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 }}>
+                    <Text style={{ fontFamily: fonts.button, fontSize: 12, color: colors.white }}>{t(auction.status === 'live' ? 'auction.ended' : STATUS[auction.status])}</Text>
+                  </View>
+                )}
               </View>
             </View>
+            {auction.bidCount === 0 && live ? <AppText variant="muted" style={{ fontSize: 13 }}>{t('auction.noBids')}</AppText> : null}
 
             {live && mine.highest ? <Notice tone="success" text={t('auction.youLead')} /> : null}
             {live && iBid && !mine.highest ? <Notice text={t('auction.outbid')} /> : null}
@@ -279,38 +296,37 @@ export default function AuctionScreen() {
               ) : status === 'signedIn' ? (
                 <>
                   <AppText testID="entered" variant="muted" style={{ fontSize: 13 }}>✓ {t('auction.entered')}</AppText>
-                  <View style={{ flexDirection: 'row', gap: space.sm }}>
-                    {quick.map((value) => {
-                      const chosen = Number(amount) === value;
-                      return (
-                        <Pressable
-                          key={value}
-                          testID="quick-bid"
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: chosen }}
-                          onPress={() => {
-                            touched.current = true;
-                            setAmount(String(value));
-                          }}
-                          style={{ flex: 1, minHeight: touch.min, borderRadius: radius.button, borderWidth: 1.5, borderColor: chosen ? colors.auction : colors.border, backgroundColor: chosen ? TINT : colors.surface, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 }}
-                        >
-                          <Text numberOfLines={1} style={{ fontFamily: fonts.button, fontSize: 14, color: chosen ? colors.auction : colors.ink }}>{price(value)}</Text>
-                        </Pressable>
-                      );
-                    })}
+                  {/* The amount, large, with a step down and a step up on either side. */}
+                  <View testID="bid-stepper" style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: radius.section, borderWidth: 1.5, borderColor: '#D9CCFA', backgroundColor: colors.surface }}>
+                    <Pressable
+                      testID="bid-minus"
+                      accessibilityRole="button"
+                      accessibilityLabel={`− ${price(auction.minIncrement)}`}
+                      disabled={Number(amount) - increment < Number(detail.nextMinimum)}
+                      onPress={() => step(-1)}
+                      style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: colors.auction, alignItems: 'center', justifyContent: 'center', opacity: Number(amount) - increment < Number(detail.nextMinimum) ? 0.35 : 1 }}
+                    >
+                      <Icon name="minus" color={colors.white} />
+                    </Pressable>
+                    <View style={{ flex: 1, alignItems: 'center' }}>
+                      <TextInput
+                        testID="bid-amount"
+                        accessibilityLabel={t('auction.yourBid')}
+                        value={amount}
+                        onChangeText={(v) => {
+                          touched.current = true;
+                          setAmount(v.replace(/[^0-9.]/g, ''));
+                        }}
+                        keyboardType="decimal-pad"
+                        style={{ fontFamily: fonts.heading, fontSize: 38, lineHeight: 50, color: colors.ink, textAlign: 'center', width: '100%', minHeight: 56, writingDirection: 'ltr' }}
+                      />
+                      <AppText variant="muted" style={{ fontSize: 12, lineHeight: 18, textAlign: 'center' }}>{t('auction.nextMinimum', { amount: price(detail.nextMinimum) })}</AppText>
+                      <AppText testID="bid-balance" variant="muted" style={{ fontSize: 12, lineHeight: 18, textAlign: 'center' }}>{t('auction.walletBalance', { amount: price(user?.walletBalance ?? '0') })}</AppText>
+                    </View>
+                    <Pressable testID="bid-plus" accessibilityRole="button" accessibilityLabel={`+ ${price(auction.minIncrement)}`} onPress={() => step(1)} style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: colors.auction, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name="plus" color={colors.white} />
+                    </Pressable>
                   </View>
-                  <Field
-                    testID="bid-amount"
-                    label={t('auction.yourBid')}
-                    hint={t('auction.nextMinimum', { amount: price(detail.nextMinimum) })}
-                    value={amount}
-                    onChangeText={(v) => {
-                      touched.current = true;
-                      setAmount(v.replace(/[^0-9.]/g, ''));
-                    }}
-                    keyboardType="decimal-pad"
-                    ltr
-                  />
                   {error ? <Notice text={t(error)} /> : null}
                   <AuctionButton testID="place-bid" label={`${t('auction.placeBid')} · ${price(amount || '0')}`} onPress={placeBid} disabled={!(Number(amount) >= Number(detail.nextMinimum))} loading={busy === 'bid'} />
                 </>
