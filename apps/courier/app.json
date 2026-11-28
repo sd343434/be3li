@@ -46,7 +46,8 @@
           "cameraPermission": "توصيل بيعلي بيستخدم الكاميرا لتصوير إثبات التسليم.",
           "photosPermission": "توصيل بيعلي بيستخدم الصور لإرفاق إثبات التسليم."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "extra": {
       "supportsRTL": true

@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Headers,
-  Inject,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,7 +18,7 @@ import type { UploadRef } from '@be3li/shared';
 import { CurrentUser, Public } from '../auth/decorators';
 import { ApiError } from '../common/api-error';
 import { PrismaService } from '../prisma/prisma.service';
-import { STORAGE_PROVIDER, type StorageProvider } from '../storage/storage.provider';
+import { StorageRouter } from '../storage/storage.router';
 import { assertAllowed } from '../auth/auth.guard';
 import { EXTENSIONS, sniffMime, UPLOAD_MAX_BYTES, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS } from './sniff';
 import { isMp4, mp4DurationSeconds } from './video';
@@ -38,7 +37,7 @@ const PUBLIC_PURPOSES = ['listing_image', 'listing_video', 'banner_image'];
 export class UploadsController {
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    private readonly storage: StorageRouter,
   ) {}
 
   @Post('uploads')
@@ -80,8 +79,8 @@ export class UploadsController {
   private async store(user: User, file: Express.Multer.File, purpose: string, mimeType: string, folder: string, extension: string, durationSeconds?: number): Promise<UploadRef> {
     const id = randomUUID();
     const storageKey = `${folder}/${id}.${extension}`;
-    await this.storage.put(storageKey, file.buffer, mimeType);
-    const row = await this.prisma.upload.create({ data: { id, ownerId: user.id, purpose, storageKey, mimeType, sizeBytes: file.size, durationSeconds } });
+    const storage = await this.storage.put(storageKey, file.buffer, mimeType);
+    const row = await this.prisma.upload.create({ data: { id, ownerId: user.id, purpose, storageKey, storage, mimeType, sizeBytes: file.size, durationSeconds } });
     return { id: row.id, mimeType: row.mimeType, sizeBytes: row.sizeBytes };
   }
 
@@ -100,7 +99,7 @@ export class UploadsController {
       const shared = row.purpose === 'chat_image' && (await this.prisma.message.count({ where: { imageId: id, conversation: { OR: [{ buyerId: user.id }, { sellerId: user.id }] } } })) > 0;
       if (!shared) throw new ApiError(404, 'not_found', 'File not found');
     }
-    const data = await this.storage.get(row.storageKey);
+    const data = await this.storage.get(row.storageKey, row.storage);
     res
       .set({
         'Content-Type': row.mimeType,
@@ -124,9 +123,10 @@ export class UploadsController {
     if (!row || !PUBLIC_PURPOSES.includes(row.purpose)) throw new ApiError(404, 'not_found', 'File not found');
 
     // A bucket can serve the file itself: send the client there instead of relaying megabytes.
-    if (this.storage.directUrl) return res.redirect(302, await this.storage.directUrl(row.storageKey));
+    const direct = await this.storage.directUrl(row.storageKey, row.storage);
+    if (direct) return res.redirect(302, direct);
 
-    const data = await this.storage.get(row.storageKey);
+    const data = await this.storage.get(row.storageKey, row.storage);
     res.set({
       'Content-Type': row.mimeType,
       'Accept-Ranges': 'bytes',

@@ -48,12 +48,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const otpDevEcho = source.OTP_DEV_ECHO === 'true';
   if (nodeEnv === 'production') {
     if (otpDevEcho) throw new Error('OTP_DEV_ECHO must be off in production');
-    if (smsProvider === 'console') {
-      throw new Error('SMS_PROVIDER=console is for development only; configure a real provider');
-    }
-    if ((source.PAYMENT_PROVIDER ?? 'mock') === 'mock') {
-      throw new Error('PAYMENT_PROVIDER=mock moves no real money; configure a real gateway for production');
-    }
+    // The SMS provider, push and the file bucket are connected from the panel.
+    // Until SMS is, only these numbers can sign in (their codes are printed in the server log).
+    if (list(source.ADMIN_PHONES).length === 0) throw new Error('ADMIN_PHONES must name at least one admin in production');
     if (/change-me/.test(jwtSecret) || /change-me/.test(otpPepper)) {
       throw new Error('JWT_SECRET / OTP_PEPPER still hold the example values');
     }

@@ -1,8 +1,45 @@
-import { Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { IsIn, IsOptional, IsString, Length } from 'class-validator';
 import type { User } from '@prisma/client';
 import type { AppNotification, NotificationList } from '@be3li/shared';
 import { CurrentUser } from '../auth/decorators';
 import { PrismaService } from '../prisma/prisma.service';
+
+class DeviceDto {
+  @IsString() @Length(20, 4096)
+  token!: string;
+
+  @IsIn(['ios', 'android'])
+  platform!: 'ios' | 'android';
+
+  @IsOptional() @IsIn(['ar', 'en'])
+  locale?: 'ar' | 'en';
+}
+
+class RemoveDeviceDto {
+  @IsString() @Length(20, 4096)
+  token!: string;
+}
+
+/** Phones that receive push notifications. A phone belongs to whoever signed in on it last. */
+@Controller('devices')
+export class DevicesController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Post()
+  @HttpCode(204)
+  async register(@CurrentUser() user: User, @Body() dto: DeviceDto): Promise<void> {
+    const data = { userId: user.id, platform: dto.platform, locale: dto.locale ?? 'ar' };
+    await this.prisma.deviceToken.upsert({ where: { token: dto.token }, create: { token: dto.token, ...data }, update: data });
+  }
+
+  /** On sign-out: this phone stops receiving the account's notifications. */
+  @Post('remove')
+  @HttpCode(204)
+  async remove(@CurrentUser() user: User, @Body() dto: RemoveDeviceDto): Promise<void> {
+    await this.prisma.deviceToken.deleteMany({ where: { token: dto.token, userId: user.id } });
+  }
+}
 
 @Controller('notifications')
 export class NotificationsController {

@@ -20,7 +20,9 @@ describe('loadEnv', () => {
 
   it('refuses development shortcuts in production', () => {
     expect(() => loadEnv({ ...base, NODE_ENV: 'production', OTP_DEV_ECHO: 'true' })).toThrow(/OTP_DEV_ECHO/);
-    expect(() => loadEnv({ ...base, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER/);
+    // No SMS provider or card gateway is demanded at boot: SMS is connected from the panel and payment is by transfer.
+    expect(() => loadEnv({ ...base, NODE_ENV: 'production', ADMIN_PHONES: '' })).toThrow(/ADMIN_PHONES/);
+    expect(loadEnv({ ...base, NODE_ENV: 'production', ADMIN_PHONES: '+962790000001' }).nodeEnv).toBe('production');
   });
 
   it('uses the local disk unless an S3 bucket is fully configured', () => {

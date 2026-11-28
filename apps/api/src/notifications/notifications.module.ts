@@ -1,12 +1,12 @@
 import { Global, Module } from '@nestjs/common';
-import { NotificationsController } from './notifications.controller';
+import { DevicesController, NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
-import { ConsolePushProvider, PUSH_PROVIDER } from './push.provider';
+import { FcmPushProvider, PUSH_PROVIDER } from './push.provider';
 
 @Global()
 @Module({
-  controllers: [NotificationsController],
-  providers: [NotificationsService, { provide: PUSH_PROVIDER, useClass: ConsolePushProvider }],
+  controllers: [NotificationsController, DevicesController],
+  providers: [NotificationsService, { provide: PUSH_PROVIDER, useClass: FcmPushProvider }],
   exports: [NotificationsService],
 })
 export class NotificationsModule {}

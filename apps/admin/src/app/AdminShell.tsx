@@ -22,6 +22,7 @@ const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/subscriptions', label: 'admin.subscriptions', icon: 'calendar' },
   { href: '/users', label: 'admin.users', icon: 'users' },
   { href: '/categories', label: 'admin.categories', icon: 'folder' },
+  { href: '/integrations', label: 'admin.integrations', icon: 'globe' },
   { href: '/settings', label: 'admin.settings', icon: 'gear' },
 ];
 const COMPANY_NAV: typeof NAV = [{ href: '/company', label: 'company.title', icon: 'truck' }];

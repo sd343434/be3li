@@ -39,7 +39,8 @@
         {
           "locationWhenInUsePermission": "بيعلي بيستخدم موقعك لتحديد مكان استلام الطلبات من البائع."
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "extra": {
       "supportsRTL": true

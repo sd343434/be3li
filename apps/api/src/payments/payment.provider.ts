@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { ENV, type Env } from '../config/env';
 import { randomUUID } from 'node:crypto';
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
@@ -16,12 +17,15 @@ export interface PaymentProvider {
 
 /**
  * Stand-in gateway used until a real one is contracted: every charge succeeds
- * and no money moves. The server refuses to start with it in production.
+ * and no money moves. In production it declines everything, so switching card
+ * payments on before a real gateway exists cannot hand out goods for free.
  */
 @Injectable()
 export class MockPaymentProvider implements PaymentProvider {
   readonly name = 'mock';
+  constructor(@Inject(ENV) private readonly env: Env) {}
   async charge(): Promise<ChargeResult> {
+    if (this.env.nodeEnv === 'production') return { ok: false, reason: 'No card gateway is connected' };
     return { ok: true, ref: `mock_${randomUUID()}` };
   }
   async refund(): Promise<{ ref: string }> {

@@ -9,6 +9,7 @@
     "@be3li/ui": "workspace:*"
   },
   "peerDependencies": {
+    "expo-notifications": "*",
     "expo-secure-store": "*",
     "react": "*",
     "react-native": "*",

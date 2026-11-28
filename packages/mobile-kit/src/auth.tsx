@@ -9,6 +9,8 @@ import {
   type TokenStore,
   type User,
 } from '@be3li/shared';
+import { useI18n } from './i18n';
+import { registerForPush, unregisterFromPush } from './push';
 import { storage } from './storage';
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
@@ -102,7 +104,14 @@ export function AuthProvider({
     [api],
   );
 
+  // Once signed in, this phone receives the account's push notifications (and again when the language changes).
+  const { locale } = useI18n();
+  useEffect(() => {
+    if (status === 'signedIn') void registerForPush(api, locale);
+  }, [status, api, locale]);
+
   const signOut = useCallback(async () => {
+    await unregisterFromPush(api);
     await api.logout();
     setUser(null);
     setStatus('signedOut');

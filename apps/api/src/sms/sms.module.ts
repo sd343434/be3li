@@ -1,9 +1,9 @@
 import { Global, Module } from '@nestjs/common';
-import { ConsoleSmsProvider, SMS_PROVIDER } from './sms.provider';
+import { PanelSmsProvider, SMS_PROVIDER } from './sms.provider';
 
 @Global()
 @Module({
-  providers: [{ provide: SMS_PROVIDER, useClass: ConsoleSmsProvider }],
+  providers: [{ provide: SMS_PROVIDER, useClass: PanelSmsProvider }],
   exports: [SMS_PROVIDER],
 })
 export class SmsModule {}

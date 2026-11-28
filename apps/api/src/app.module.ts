@@ -23,6 +23,7 @@ import { DispatchService } from './deliveries/dispatch.service';
 import { HealthController } from './health.controller';
 import { ListingsController } from './listings/listings.controller';
 import { ListingsService } from './listings/listings.service';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OrdersController } from './orders/orders.controller';
 import { OrdersService } from './orders/orders.service';
@@ -42,7 +43,7 @@ import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
-  imports: [AppConfigModule, PrismaModule, SmsModule, StorageModule, NotificationsModule, AuthModule],
+  imports: [AppConfigModule, PrismaModule, IntegrationsModule, SmsModule, StorageModule, NotificationsModule, AuthModule],
   controllers: [
     HealthController,
     UsersController,

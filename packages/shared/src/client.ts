@@ -65,6 +65,12 @@ import type {
   Locale,
   OtpRequestResult,
   User,
+  IntegrationKind,
+  IntegrationsView,
+  IntegrationTestResult,
+  SmsIntegrationInput,
+  PushIntegrationInput,
+  StorageIntegrationInput,
 } from './types';
 
 /** Where a client keeps its tokens (SecureStore on mobile, localStorage on web). */
@@ -404,6 +410,12 @@ export function createApiClient(options: ApiClientOptions) {
       setWarehouse: (warehouseAddress: string) => post<DeliveryCompanyDto>('/company/warehouse', { warehouseAddress }),
     },
 
+    /** Phones that receive push notifications for the signed-in user. */
+    devices: {
+      register: (token: string, platform: 'ios' | 'android', locale: string) => post<void>('/devices', { token, platform, locale }),
+      remove: (token: string) => post<void>('/devices/remove', { token }),
+    },
+
     /** The courier app. */
     courier: {
       home: () => authed<CourierHome>('/courier/home'),
@@ -454,6 +466,9 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     admin: {
+      integrations: () => authed<IntegrationsView>('/admin/integrations'),
+      saveIntegration: (kind: IntegrationKind, input: SmsIntegrationInput | PushIntegrationInput | StorageIntegrationInput) => post<IntegrationsView>(`/admin/integrations/${kind}`, input),
+      testIntegration: (kind: IntegrationKind, body: { phone?: string } = {}) => post<IntegrationTestResult>(`/admin/integrations/${kind}/test`, body),
       listListings: (query: { q?: string; status?: string; page?: number } = {}) => {
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value));

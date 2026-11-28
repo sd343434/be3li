@@ -7,6 +7,7 @@ import { setupApp } from '../src/app.setup';
 import { OtpIpLimiter } from '../src/auth/otp-ip-limiter';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../src/payments/payment.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { IntegrationsService } from '../src/integrations/integrations.service';
 import { SMS_PROVIDER, type SmsProvider } from '../src/sms/sms.provider';
 
 /** Captures outgoing texts so tests can read the code a real user would get. */
@@ -60,9 +61,10 @@ export async function createTestApp() {
   const http = () => request(app.getHttpServer());
 
   async function resetDb() {
-    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, order_items, payments, order_events, courier_profiles, deliveries, wallet_transactions, subscription_plans, subscriptions, subscription_payments, conversations, messages, reviews, reports, banners, topup_requests, delivery_companies CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings, uploads, seller_applications, categories, notifications, listings, listing_media, favorites, addresses, cart_items, orders, order_items, payments, order_events, courier_profiles, deliveries, wallet_transactions, subscription_plans, subscriptions, subscription_payments, conversations, messages, reviews, reports, banners, topup_requests, delivery_companies, integrations, device_tokens CASCADE');
     // The tests exercise card payments through the fake gateway; the real default is transfer-only.
     await prisma.setting.create({ data: { key: 'card_payments_enabled', value: true } });
+    app.get(IntegrationsService).forget();
     sms.sent = [];
     payments.charges = [];
     payments.refunds = [];

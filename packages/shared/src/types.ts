@@ -97,6 +97,8 @@ export const API_ERROR_CODES = [
   'courier_unavailable',
   'courier_invalid',
   'driver_kind_mismatch',
+  'sms_unavailable',
+  'integration_invalid',
   'internal_error',
 ] as const;
 
@@ -995,3 +997,57 @@ export interface DeliveryCompanyDto {
 /** What a partner's system sees of a task: the delivery itself, nothing about be3li's couriers. */
 export type PartnerDelivery = Omit<DeliveryTask, 'courier' | 'company'>;
 export type PartnerStatus = 'accepted' | 'rejected' | 'picked_up' | 'out_for_delivery' | 'delivered';
+
+// ---------- outside services, connected from the admin panel ----------
+
+export type IntegrationKind = 'sms' | 'push' | 'storage';
+
+/**
+ * Text messages through the provider's HTTP API. The address and the body are
+ * templates: {phone} (+9627…), {phone_digits} (9627…), {message} and {sender}
+ * are filled in for each message.
+ */
+export interface SmsIntegrationInput {
+  enabled: boolean;
+  url: string;
+  method: 'GET' | 'POST';
+  /** For POST: how the body is sent. */
+  bodyType: 'json' | 'form';
+  body: string;
+  sender: string;
+  /** An optional header carrying the provider's key, e.g. Authorization. */
+  headerName: string;
+  /** Secret. Leave empty to keep the stored one. */
+  headerValue?: string;
+}
+
+/** Push notifications through Firebase Cloud Messaging. */
+export interface PushIntegrationInput {
+  enabled: boolean;
+  /** Secret: the service-account JSON file from the Firebase console. Leave empty to keep the stored one. */
+  serviceAccount?: string;
+}
+
+/** File storage in an S3-compatible bucket (Wasabi). */
+export interface StorageIntegrationInput {
+  enabled: boolean;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  /** Secret. Leave empty to keep the stored one. */
+  secretAccessKey?: string;
+}
+
+/** What the panel gets back: everything but the secrets, and whether each is stored. */
+export interface IntegrationsView {
+  sms: Omit<SmsIntegrationInput, 'headerValue'> & { hasHeaderValue: boolean };
+  push: { enabled: boolean; hasServiceAccount: boolean; projectId: string | null; devices: number };
+  storage: Omit<StorageIntegrationInput, 'secretAccessKey'> & { hasSecretAccessKey: boolean };
+}
+
+export interface IntegrationTestResult {
+  ok: boolean;
+  /** What the service answered, for the admin to read. */
+  detail: string;
+}

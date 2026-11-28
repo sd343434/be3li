@@ -81,6 +81,7 @@ model User {
   dispatchCompanyId    String?             @map("dispatch_company_id") @db.Uuid
   dispatchCompany      DeliveryCompany?    @relation("CompanyDispatchers", fields: [dispatchCompanyId], references: [id], onDelete: SetNull)
   deliveries           Delivery[]
+  deviceTokens         DeviceToken[]
 
   @@map("users")
 }
@@ -139,6 +140,8 @@ model Upload {
   sizeBytes       Int      @map("size_bytes")
   // مدة الفيديو بالثواني (للريلز فقط).
   durationSeconds Float?   @map("duration_seconds")
+  /// Where the file lives: the server's disk, or the bucket.
+  storage         String   @default("local")
   createdAt       DateTime @default(now()) @map("created_at")
 
   owner User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
@@ -848,4 +851,29 @@ model DeliveryCompany {
   deliveries  Delivery[]
 
   @@map("delivery_companies")
+}
+
+/// Outside services the admin team connects from the panel (SMS, push, file storage).
+/// The settings hold secrets, so they are kept encrypted and never sent back whole.
+model Integration {
+  kind      String   @id
+  data      String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("integrations")
+}
+
+/// A phone that can receive push notifications for a signed-in user.
+model DeviceToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  token     String   @unique
+  platform  String
+  locale    String   @default("ar")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
 }
