@@ -5,6 +5,7 @@ import { AuctionEntries } from './auctions/auction-entries';
 import { AuctionEvents } from './auctions/auction-events';
 import { AuctionsController } from './auctions/auctions.controller';
 import { AuctionsService } from './auctions/auctions.service';
+import { BannersController, BannersService } from './banners/banners';
 import { AuthModule } from './auth/auth.module';
 import { AdminCategoriesController, CategoriesController } from './categories/categories.controller';
 import { CategoriesService } from './categories/categories.service';
@@ -59,6 +60,7 @@ import { UsersController } from './users/users.controller';
     AuctionsController,
     SubscriptionsController,
     CommunityController,
+    BannersController,
   ],
   providers: [
     SellersService,
@@ -76,6 +78,7 @@ import { UsersController } from './users/users.controller';
     ReviewsService,
     ReportsService,
     DashboardService,
+    BannersService,
     AuctionsService,
     { provide: PAYMENT_PROVIDER, useClass: MockPaymentProvider },
   ],

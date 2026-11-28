@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { conditionKey, ITEM_CONDITIONS, type CategoryNode, type ItemCondition, type ListingCard, type ListingPage, type ListingSort, type MessageKey } from '@be3li/shared';
 import { useAuth, useI18n } from '@be3li/web-kit';
-import { ListingTile } from './shop';
+import { BannerStrip, ListingTile } from './shop';
 
 type Tab = 'new' | 'used' | 'auction';
 const TABS: { id: Tab; label: MessageKey }[] = [
@@ -145,6 +145,8 @@ export function Market({ categories, initial }: { categories: CategoryNode[]; in
       ) : (
         <p className="muted">{t('auction.depositNote')}</p>
       )}
+
+      <BannerStrip placement={tab === 'auction' ? 'auctions' : 'home'} categoryId={tab === 'auction' ? null : category} />
 
       {!loading || items.length > 0 ? <p className="hint" data-testid="result-count">{t('home.results', { count: total })}</p> : null}
 

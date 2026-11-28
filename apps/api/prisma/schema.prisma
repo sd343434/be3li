@@ -193,6 +193,7 @@ model Category {
   parent   Category?  @relation("tree", fields: [parentId], references: [id], onDelete: Restrict)
   children Category[] @relation("tree")
   listings Listing[]
+  banners  Banner[]
 
   @@index([parentId, sortOrder])
   @@map("categories")
@@ -749,4 +750,24 @@ model Report {
   @@index([status, createdAt])
   @@index([reporterId, targetType, targetId])
   @@map("reports")
+}
+
+/// An advertising banner placed by the admin team at the top of a section or a category.
+model Banner {
+  id         String   @id @default(uuid()) @db.Uuid
+  /// home (every category) | auctions | category
+  placement  String
+  categoryId String?  @map("category_id") @db.Uuid
+  imageId    String   @map("image_id") @db.Uuid
+  title      String   @default("")
+  /// Where a tap leads: a path inside the app (/listing/…) or an https address. Empty = nowhere.
+  linkUrl    String   @default("") @map("link_url")
+  sortOrder  Int      @default(0) @map("sort_order")
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@index([placement, categoryId, isActive])
+  @@map("banners")
 }

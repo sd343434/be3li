@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiClientError, errorKey, formatPrice, GOVERNORATES, marketKey, type Address, type ListingCard, type MessageKey, type PaymentMethod } from '@be3li/shared';
+import { ApiClientError, errorKey, formatPrice, GOVERNORATES, marketKey, type Address, type Banner, type ListingCard, type MessageKey, type PaymentMethod } from '@be3li/shared';
 import { useAuth, useI18n } from '@be3li/web-kit';
 
 interface ShopValue {
@@ -230,4 +230,35 @@ export function useRequireLogin(): boolean {
     if (status === 'signedOut') window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   }, [status]);
   return status === 'signedIn';
+}
+
+/** The admin team's ad banners for the top of the market, a category, or the auctions. Nothing when there is none. */
+export function BannerStrip({ placement, categoryId }: { placement: 'home' | 'auctions'; categoryId?: string | null }) {
+  const { t } = useI18n();
+  const { api } = useAuth();
+  const [banners, setBanners] = useState<Banner[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .banners(placement, categoryId)
+      .then((list) => !cancelled && setBanners(list))
+      .catch(() => !cancelled && setBanners([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [api, placement, categoryId]);
+  if (banners.length === 0) return null;
+  return (
+    <div className="banners" data-testid="banners">
+      {banners.map((b) => {
+        const image = <img src={api.mediaUrl(b.imageId)} alt={b.title || t('banner.ad')} />;
+        const tag = <span className="banner-tag">{t('banner.ad')}</span>;
+        return b.linkUrl ? (
+          <a key={b.id} className="banner" data-testid="banner" href={b.linkUrl} {...(b.linkUrl.startsWith('/') ? {} : { target: '_blank', rel: 'noreferrer' })}>{image}{tag}</a>
+        ) : (
+          <div key={b.id} className="banner" data-testid="banner">{image}{tag}</div>
+        );
+      })}
+    </div>
+  );
 }

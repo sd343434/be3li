@@ -1,5 +1,8 @@
 import type {
+  AdminBanner,
   AdminChat,
+  Banner,
+  BannerInput,
   AdminReport,
   AdminSubscriber,
   ChatMessage,
@@ -233,6 +236,11 @@ export function createApiClient(options: ApiClientOptions) {
     /** Public URL of a listing photo. */
     mediaUrl: (uploadId: string) => `${base}/media/${uploadId}`,
 
+    /** Public: the banners for the top of the market (optionally one category) or of the auctions. */
+    async banners(placement: 'home' | 'auctions' = 'home', categoryId?: string | null): Promise<Banner[]> {
+      return parse(await raw(`/banners?placement=${placement}${categoryId ? `&categoryId=${categoryId}` : ''}`, { method: 'GET' }));
+    },
+
     /** Public: currency and other display settings. */
     async settings(): Promise<PublicSettings> {
       return parse(await raw('/settings', { method: 'GET' }));
@@ -427,6 +435,15 @@ export function createApiClient(options: ApiClientOptions) {
       },
       hideListing: (id: string, reason: string) => post<AdminListing>(`/admin/listings/${id}/hide`, { reason }),
       restoreListing: (id: string) => post<AdminListing>(`/admin/listings/${id}/restore`),
+      listBanners: () => authed<AdminBanner[]>('/admin/banners'),
+      createBanner: (input: BannerInput) => post<AdminBanner>('/admin/banners', input),
+      updateBanner: (id: string, input: Partial<BannerInput>) => patch<AdminBanner>(`/admin/banners/${id}`, input),
+      removeBanner: (id: string) => authed<void>(`/admin/banners/${id}`, { method: 'DELETE' }),
+      uploadBanner(file: Blob): Promise<UploadRef> {
+        const form = new FormData();
+        form.append('file', file);
+        return authed<UploadRef>('/uploads?purpose=banner_image', { method: 'POST', body: form });
+      },
       listReports: (status: 'open' | 'resolved' | 'dismissed' = 'open') => authed<AdminReport[]>(`/admin/reports?status=${status}`),
       closeReport: (id: string, status: 'resolved' | 'dismissed', note?: string) => post<AdminReport>(`/admin/reports/${id}/close`, { status, note }),
       readChat: (id: string) => authed<AdminChat>(`/admin/conversations/${id}`),

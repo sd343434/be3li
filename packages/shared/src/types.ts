@@ -85,6 +85,7 @@ export const API_ERROR_CODES = [
   'review_invalid',
   'review_exists',
   'report_invalid',
+  'banner_invalid',
   'wallet_invalid',
   'delivery_state_invalid',
   'delivery_code_invalid',
@@ -855,4 +856,38 @@ export interface SellerDashboard {
   views: number;
   rating: RatingSummary;
   topListings: { listingId: string; title: string; sold: number; revenue: string; views: number }[];
+}
+
+// ---------- banners ----------
+
+/** An advertising banner shown at the top of the market, the auctions, or a category. */
+export interface Banner {
+  id: string;
+  /** A public image: use `mediaUrl`. */
+  imageId: string;
+  title: string;
+  /** A path inside the app, an https address, or empty. */
+  linkUrl: string;
+}
+
+export type BannerPlacement = 'home' | 'auctions' | 'category';
+
+export interface BannerInput {
+  placement: BannerPlacement;
+  /** Needed when the placement is a category. */
+  categoryId?: string;
+  imageId: string;
+  title?: string;
+  linkUrl?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface AdminBanner extends Banner {
+  placement: BannerPlacement;
+  categoryId: string | null;
+  categoryNameAr: string | null;
+  categoryNameEn: string | null;
+  sortOrder: number;
+  isActive: boolean;
 }

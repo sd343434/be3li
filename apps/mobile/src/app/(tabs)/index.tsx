@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, PanResponder, Pressable, Text, TextInput, 
 import { AppText, Button, colors, Field, fonts, Icon, radius, space, touch, useAuth, useI18n } from '@be3li/mobile-kit';
 import { conditionKey, ITEM_CONDITIONS, type ItemCondition, type ListingCard as Card, type ListingSort, type MessageKey } from '@be3li/shared';
 import { Be3liLogo } from '@be3li/ui/native';
+import { Banners } from '../../features/Banners';
 import { Chips } from '../../features/Chips';
 import { ListingCard } from '../../features/ListingCard';
 import { usePlatform } from '../../features/platform';
@@ -255,6 +256,9 @@ export default function Home() {
       ) : null}
 
       <Chips testID="category-chip" options={chips} value={category} onChange={setCategory} />
+
+      {/* The admin team's ad for this place: the auctions, the chosen category, or the market. */}
+      <Banners placement={tab === 'auction' ? 'auctions' : 'home'} categoryId={tab === 'auction' ? null : category} />
 
       {tab !== 'auction' && !loading ? (
         <AppText testID="result-count" variant="muted" style={{ paddingHorizontal: space.lg, fontSize: 13 }}>

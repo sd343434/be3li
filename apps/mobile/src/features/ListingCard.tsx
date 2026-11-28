@@ -36,9 +36,9 @@ export function ListingCard({ listing }: { listing: Card }) {
       accessibilityRole="link"
       accessibilityLabel={listing.title}
       onPress={() => router.push(auction ? `/auction/${auction.id}` : `/listing/${listing.id}`)}
-      style={{ flex: 1, backgroundColor: colors.surface, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}
+      style={{ flex: 1 }}
     >
-      <View style={{ aspectRatio: 1, backgroundColor: colors.bg }}>
+      <View style={{ aspectRatio: 1, backgroundColor: colors.bg, borderRadius: radius.card, overflow: 'hidden' }}>
         {listing.coverImageId ? (
           <Image source={{ uri: api.mediaUrl(listing.coverImageId) }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
         ) : null}
@@ -75,7 +75,7 @@ export function ListingCard({ listing }: { listing: Card }) {
           <Icon name="heart" size={20} color={favorite ? colors.brand : colors.ink} fill={favorite ? colors.brand : 'none'} />
         </Pressable>
       </View>
-      <View style={{ padding: space.md, gap: 2 }}>
+      <View style={{ paddingTop: space.sm, paddingHorizontal: 2, gap: 2 }}>
         <AppText numberOfLines={1} style={{ fontFamily: fonts.button, fontSize: 14, lineHeight: 22 }}>
           {listing.title}
         </AppText>

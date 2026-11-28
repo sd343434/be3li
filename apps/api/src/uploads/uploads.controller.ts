@@ -24,8 +24,8 @@ import { assertAllowed } from '../auth/auth.guard';
 import { EXTENSIONS, sniffMime, UPLOAD_MAX_BYTES, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS } from './sniff';
 import { isMp4, mp4DurationSeconds } from './video';
 
-const PURPOSES = ['seller_document', 'listing_image', 'listing_video', 'delivery_proof', 'chat_image'];
-const PUBLIC_PURPOSES = ['listing_image', 'listing_video'];
+const PURPOSES = ['seller_document', 'listing_image', 'listing_video', 'delivery_proof', 'chat_image', 'banner_image'];
+const PUBLIC_PURPOSES = ['listing_image', 'listing_video', 'banner_image'];
 
 /**
  * Two kinds of upload:
@@ -52,6 +52,8 @@ export class UploadsController {
     const purpose = PURPOSES.includes(purposeParam ?? '') ? purposeParam! : 'seller_document';
     if (!file?.buffer?.length) throw new ApiError(400, 'upload_invalid', 'No file received');
 
+    // Banners are the admin team's alone.
+    if (purpose === 'banner_image' && user.role !== 'admin') throw new ApiError(403, 'forbidden', 'Only admins upload banners');
     if (purpose === 'listing_video') return this.storeVideo(user, file);
 
     if (file.size > UPLOAD_MAX_BYTES) throw new ApiError(413, 'upload_too_large', 'File is too large');
@@ -60,7 +62,7 @@ export class UploadsController {
     if (purpose !== 'seller_document' && mimeType === 'application/pdf') {
       throw new ApiError(400, 'upload_invalid', 'Photos must be images');
     }
-    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : purpose === 'chat_image' ? 'chats' : 'documents';
+    const folder = purpose === 'listing_image' ? 'listings' : purpose === 'delivery_proof' ? 'proofs' : purpose === 'chat_image' ? 'chats' : purpose === 'banner_image' ? 'banners' : 'documents';
     return this.store(user, file, purpose, mimeType, `${folder}/${user.id}`, EXTENSIONS[mimeType]);
   }
 
