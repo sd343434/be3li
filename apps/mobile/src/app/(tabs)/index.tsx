@@ -52,10 +52,18 @@ export default function Home() {
 
   const load = useCallback(
     async (nextPage: number) => {
-      if (tab === 'auction') return;
       const id = ++request.current;
       setLoading(true);
       try {
+        if (tab === 'auction') {
+          // Auctions come whole, ending soonest first.
+          const auctions = await api.auctions.list();
+          if (id !== request.current) return;
+          setItems(auctions);
+          setTotal(auctions.length);
+          setPage(1);
+          return;
+        }
         const result = await api.listings.search({
           market: tab,
           categoryId: category ?? undefined,
@@ -257,13 +265,13 @@ export default function Home() {
   );
 
   const empty =
-    tab === 'auction' ? (
-      <View style={{ alignItems: 'center', padding: space.xxl, gap: space.sm }}>
-        <Icon name="auction" size={36} color={colors.auction} />
-        <AppText variant="muted" style={{ textAlign: 'center' }}>{t('home.auctionsSoon')}</AppText>
-      </View>
-    ) : loading ? (
+    loading ? (
       <ActivityIndicator color={colors.brand} style={{ padding: space.xxl }} />
+    ) : tab === 'auction' ? (
+      <View testID="empty" style={{ alignItems: 'center', padding: space.xxl, gap: space.sm }}>
+        <Icon name="auction" size={36} color={colors.auction} />
+        <AppText variant="muted" style={{ textAlign: 'center' }}>{t('auction.empty')}</AppText>
+      </View>
     ) : (
       <View testID="empty" style={{ alignItems: 'center', padding: space.xxl, gap: space.xs }}>
         <AppText variant="title" style={{ textAlign: 'center', fontSize: 17 }}>{t('home.empty')}</AppText>
@@ -274,7 +282,7 @@ export default function Home() {
   return (
     <View style={{ flex: 1 }} {...swipe.panHandlers}>
       <FlatList
-        data={tab === 'auction' ? [] : items}
+        data={items}
         keyExtractor={(item) => item.id}
         numColumns={2}
         ListHeaderComponent={header}

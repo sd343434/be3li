@@ -51,8 +51,8 @@ export default function NotificationsScreen() {
             <Pressable
               key={n.id}
               testID="notification"
-              accessibilityRole={n.data.orderId ? 'link' : undefined}
-              onPress={() => n.data.orderId && router.push(`/order/${n.data.orderId}`)}
+              accessibilityRole={n.data.orderId || n.data.auctionId ? 'link' : undefined}
+              onPress={() => (n.data.orderId ? router.push(`/order/${n.data.orderId}`) : n.data.auctionId ? router.push(`/auction/${n.data.auctionId}`) : undefined)}
               style={{
                 backgroundColor: n.readAt ? colors.surface : colors.bg,
                 borderWidth: 1,

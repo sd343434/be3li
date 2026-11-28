@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Switch, View } from 'r
 import { AppText, Button, colors, Field, fonts, Icon, Notice, radius, space, useAuth, useI18n, type IconName } from '@be3li/mobile-kit';
 import {
   ApiClientError,
+  AUCTION_DURATION_DAYS,
   canPublish,
   conditionKey,
   errorKey,
@@ -44,7 +45,10 @@ export default function Add() {
   const router = useRouter();
 
   const [step, setStep] = useState<Step>('type');
-  const [kind, setKind] = useState<'photo' | 'reel'>('photo');
+  const [kind, setKind] = useState<'photo' | 'reel' | 'auction'>('photo');
+  const [increment, setIncrement] = useState('1');
+  const [buyNowPrice, setBuyNowPrice] = useState('');
+  const [durationDays, setDurationDays] = useState<(typeof AUCTION_DURATION_DAYS)[number]>(3);
   const [video, setVideo] = useState<{ id: string } | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [market, setMarket] = useState<Market>('new');
@@ -90,7 +94,7 @@ export default function Add() {
   function fail(e: unknown) {
     setError(
       e instanceof ApiClientError
-        ? { key: errorKey(e.code), detail: e.code === 'listing_invalid' ? e.message : undefined }
+        ? { key: errorKey(e.code), detail: e.code === 'listing_invalid' || e.code === 'auction_invalid' ? e.message : undefined }
         : { key: 'error.internal_error' },
     );
   }
@@ -144,6 +148,9 @@ export default function Add() {
   }
 
   const reel = kind === 'reel';
+  const auction = kind === 'auction';
+  // A buy-now price is optional, but when given it must be above the start price.
+  const auctionReady = !auction || (Number(increment) > 0 && (buyNowPrice === '' || Number(buyNowPrice) > Number(price)));
   const maxPhotos = reel ? 1 : LISTING_MAX_IMAGES;
   const missingField = fields.some((f) => f.required && !attributes[f.key]?.trim());
   const contentReady =
@@ -155,6 +162,7 @@ export default function Add() {
     Number(price) > 0 &&
     city.trim().length >= 2 &&
     Number(quantity) >= 1 &&
+    auctionReady &&
     (market === 'new' || condition !== null) &&
     !missingField;
 
@@ -176,6 +184,9 @@ export default function Add() {
         deliveryEnabled: delivery,
         imageIds: photos.map((p) => p.id),
         ...(reel ? { listingType: 'reel' as const, videoId: video?.id } : {}),
+        ...(auction
+          ? { listingType: 'auction' as const, quantity: 1, deliveryEnabled: true, auction: { startPrice: price, minIncrement: increment, buyNowPrice: buyNowPrice || undefined, durationDays } }
+          : {}),
       });
       setPublishedId(listing.id);
       setStep('done');
@@ -200,6 +211,9 @@ export default function Add() {
     setQuantity('1');
     setPublishedId(null);
     setError(null);
+    setIncrement('1');
+    setBuyNowPrice('');
+    setDurationDays(3);
   }
 
   const errorNotice = error ? <Notice text={`${t(error.key)}${error.detail ? `\n${error.detail}` : ''}`} /> : null;
@@ -213,7 +227,7 @@ export default function Add() {
         <>
           {sectionTitle('publish.type')}
           {TYPES.map((type) => {
-            const available = type.id !== 'auction';
+            const available = true;
             const chosen = type.id === kind;
             return (
               <Pressable
@@ -223,7 +237,6 @@ export default function Add() {
                 accessibilityState={{ selected: chosen, disabled: !available }}
                 disabled={!available}
                 onPress={() => {
-                  if (type.id === 'auction') return;
                   setKind(type.id);
                   // A reel has one cover; photos chosen for a photo listing do not carry over.
                   setPhotos([]);
@@ -369,7 +382,25 @@ export default function Add() {
             maxLength={4000}
             style={{ minHeight: 110, paddingVertical: space.md, textAlignVertical: 'top' }}
           />
-          <Field testID="price" label={t('publish.price')} value={price} onChangeText={(v) => setPrice(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" ltr />
+          <Field testID="price" label={t(auction ? 'publish.startPrice' : 'publish.price')} value={price} onChangeText={(v) => setPrice(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" ltr />
+
+          {auction ? (
+            <>
+              <Field testID="increment" label={t('publish.minIncrement')} value={increment} onChangeText={(v) => setIncrement(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" ltr />
+              <Field testID="buy-now-price" label={t('publish.buyNowPrice')} value={buyNowPrice} onChangeText={(v) => setBuyNowPrice(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" ltr />
+              <View style={{ gap: space.sm }}>
+                {sectionTitle('publish.duration')}
+                <Chips
+                  wrap
+                  testID="pick-duration"
+                  value={String(durationDays)}
+                  onChange={(d) => d && setDurationDays(Number(d) as (typeof AUCTION_DURATION_DAYS)[number])}
+                  options={AUCTION_DURATION_DAYS.map((d) => ({ value: String(d) as string | null, label: d === 1 ? t('publish.durationDay') : t('publish.durationDays', { count: d }) }))}
+                />
+              </View>
+              <Notice tone="info" text={`${t('publish.auctionRules')} ${t('auction.depositNote')}`} />
+            </>
+          ) : null}
 
           {market === 'used' ? (
             <View style={{ gap: space.sm }}>
@@ -408,6 +439,8 @@ export default function Add() {
           })}
 
           <Field testID="city" label={t('listing.city')} value={city} onChangeText={setCity} maxLength={60} />
+          {auction ? null : (
+            <>
           <Field testID="quantity" label={t('publish.quantity')} value={quantity} onChangeText={(v) => setQuantity(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" ltr />
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48 }}>
             <AppText variant="label" style={{ fontSize: 15 }}>{t('publish.delivery')}</AppText>
@@ -415,6 +448,9 @@ export default function Add() {
               <Switch testID="delivery" accessibilityLabel={t('publish.delivery')} value={delivery} onValueChange={setDelivery} trackColor={{ true: colors.brand, false: colors.border }} />
             </View>
           </View>
+
+            </>
+          )}
 
           {errorNotice}
           <Button testID="next" variant="ink" label={t('publish.preview')} onPress={() => setStep('preview')} disabled={!contentReady} />
@@ -430,7 +466,8 @@ export default function Add() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
                 <Badge label={t(`market.${market}`)} tone={market} />
                 {reel ? <Badge label={t('reels.badge')} tone="muted" /> : null}
-                {delivery ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
+                {auction ? <Badge label={`${t('auction.badge')} · ${durationDays === 1 ? t('publish.durationDay') : t('publish.durationDays', { count: durationDays })}`} tone="muted" /> : null}
+                {delivery || auction ? <Badge label={t('listing.badgeDelivery')} tone="delivery" /> : null}
                 {market === 'used' && condition ? <Badge label={t(conditionKey(condition))} tone="muted" /> : null}
               </View>
               <AppText variant="title">{title}</AppText>

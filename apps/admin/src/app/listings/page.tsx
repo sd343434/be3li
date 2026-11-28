@@ -114,6 +114,11 @@ export default function ListingsPage() {
                       <br />
                       <span className={`badge ${l.market === 'new' ? 'badge-brand' : 'badge-used'}`}>{t(marketKey(l.market))}</span>{' '}
                       {l.listingType === 'reel' ? <span className="badge badge-ink">{t('admin.typeReel')}</span> : null}
+                      {l.auction ? (
+                        <span className="badge" style={{ background: '#6D3FE0', color: '#fff' }}>
+                          {t('auction.badge')} · {t('admin.auctionBids', { count: l.auction.bidCount })}
+                        </span>
+                      ) : null}
                     </span>
                   </span>
                 </td>
@@ -131,7 +136,7 @@ export default function ListingsPage() {
                 <td>
                   {l.status === 'active' ? (
                     <button type="button" className="btn btn-small btn-outline" disabled={busyId === l.id} onClick={() => hide(l)}>
-                      {t('admin.hideListing')}
+                      {t(l.auction && ['scheduled', 'live', 'awaiting_payment'].includes(l.auction.status) ? 'admin.cancelAuction' : 'admin.hideListing')}
                     </button>
                   ) : (
                     <button type="button" className="btn btn-small btn-outline" disabled={busyId === l.id} onClick={() => act(l, () => api.admin.restoreListing(l.id))}>

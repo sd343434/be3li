@@ -43,10 +43,16 @@ export default function ListingScreen() {
     };
   }, [api, id, status]);
 
+  // An auction has its own page, with bidding.
+  const auctionId = listing?.auction?.id;
+  useEffect(() => {
+    if (auctionId) router.replace(`/auction/${auctionId}`);
+  }, [auctionId, router]);
+
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const round = { width: touch.min, height: touch.min, borderRadius: touch.min / 2, backgroundColor: colors.white, alignItems: 'center' as const, justifyContent: 'center' as const };
 
-  if (listing === undefined) {
+  if (listing === undefined || auctionId) {
     return (
       <Direction style={{ backgroundColor: colors.screen, alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator color={colors.brand} />
