@@ -1,7 +1,8 @@
 # النسخة التجريبية (Demo) من بيعلي: مشروع مستقل تماماً عن الإنتاج — قاعدة بياناته، ملفاته، ومفاتيحه.
-# القيم من deploy/demo/.env (بينشئه install-demo.sh).
-#   مع Caddy خاص فيها (إذا المنفذين 80/443 فاضيين):   docker compose --profile proxy up -d --build
-#   ورا خادم ويب موجود (الخدمات على 127.0.0.1 فقط):     docker compose up -d --build
+# بتشتغل ورا Caddy تبع موقع الأعمال (allapp): ما فيها Caddy وما بتنشر أي منفذ على الخادم.
+# الواجهات بتنضم لشبكة Docker الخارجية showcase_edge بأسماء حاويات ثابتة، و Caddy بيوصلها بالاسم
+# (ملف العناوين: be3li.caddy → allapp/deploy/sites/).
+# القيم من deploy/demo/.env (بينشئه install-demo.sh). التشغيل: docker compose up -d --build
 name: be3li-demo
 
 x-demo: &frame
@@ -10,6 +11,7 @@ x-demo: &frame
 services:
   db:
     image: postgres:16
+    container_name: be3li-demo-db
     restart: unless-stopped
     environment:
       POSTGRES_USER: be3li
@@ -24,6 +26,8 @@ services:
       retries: 20
 
   api:
+    container_name: be3li-demo-api
+    networks: [default, edge]
     build:
       context: ../..
       target: api
@@ -34,7 +38,7 @@ services:
       NODE_ENV: production
       PORT: "4000"
       TZ: Asia/Amman
-      DATABASE_URL: postgresql://be3li:${POSTGRES_PASSWORD}@db:5432/be3li_demo
+      DATABASE_URL: postgresql://be3li:${POSTGRES_PASSWORD}@be3li-demo-db:5432/be3li_demo
       JWT_SECRET: ${JWT_SECRET:?}
       OTP_PEPPER: ${OTP_PEPPER:?}
       DEFAULT_PHONE_REGION: JO
@@ -49,8 +53,6 @@ services:
       DEMO_PHONES: "+962790000001,+962790000033,+962790000201,+962791112201,+962790000044,+962790000206,+962790000202,+962790000203,+962790000204,+962790000205"
     volumes:
       - uploads:/data/uploads
-    ports:
-      - "127.0.0.1:${DEMO_PORT_BASE:-42}00:4000"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -60,6 +62,7 @@ services:
 
   # بيعبّي البيانات التجريبية أول مرة، وبيرجّع كل شي لحالته كل ليلة الساعة 3 (توقيت عمّان).
   seed:
+    container_name: be3li-demo-seed
     build:
       context: ../..
       target: demo-seed
@@ -68,11 +71,13 @@ services:
       api: { condition: service_healthy }
     environment:
       <<: *api-env
-      API_URL: http://api:4000
+      API_URL: http://be3li-demo-api:4000
     volumes:
       - uploads:/data/uploads
 
   web:
+    container_name: be3li-demo-web
+    networks: [default, edge]
     build:
       context: ../..
       target: web
@@ -83,11 +88,11 @@ services:
     restart: unless-stopped
     depends_on: [api]
     environment:
-      API_URL: http://api:4000
-    ports:
-      - "127.0.0.1:${DEMO_PORT_BASE:-42}01:3000"
+      API_URL: http://be3li-demo-api:4000
 
   admin:
+    container_name: be3li-demo-admin
+    networks: [default, edge]
     build:
       context: ../..
       target: admin
@@ -96,10 +101,10 @@ services:
         NEXT_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
     restart: unless-stopped
     depends_on: [api]
-    ports:
-      - "127.0.0.1:${DEMO_PORT_BASE:-42}02:3001"
 
   app:
+    container_name: be3li-demo-app
+    networks: [default, edge]
     build:
       context: ../..
       target: app-web
@@ -107,10 +112,10 @@ services:
         EXPO_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
     restart: unless-stopped
     environment: *frame
-    ports:
-      - "127.0.0.1:${DEMO_PORT_BASE:-42}03:80"
 
   courier:
+    container_name: be3li-demo-courier
+    networks: [default, edge]
     build:
       context: ../..
       target: courier-web
@@ -118,27 +123,13 @@ services:
         EXPO_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
     restart: unless-stopped
     environment: *frame
-    ports:
-      - "127.0.0.1:${DEMO_PORT_BASE:-42}04:80"
 
-  # اختياري (--profile proxy): Caddy بيستلم المنفذين 80/443 وبيطلّع الشهادات لحاله.
-  caddy:
-    image: caddy:2
-    profiles: [proxy]
-    restart: unless-stopped
-    depends_on: [web, admin, api, app, courier]
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      DEMO_DOMAIN: ${DEMO_DOMAIN:?}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+# الأسماء داخل المشروع كلها بأسماء الحاويات (مش أسماء الخدمات): على الشبكة المشتركة ممكن يكون في خدمة ثانية اسمها api أو web.
+networks:
+  edge:
+    external: true
+    name: showcase_edge
 
 volumes:
   pgdata:
   uploads:
-  caddy_data:
-  caddy_config:

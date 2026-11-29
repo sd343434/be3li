@@ -1,0 +1,27 @@
+# النسخة التجريبية من بيعلي ورا Caddy موقع الأعمال.
+# مكانه: allapp/deploy/sites/be3li.caddy  ثم:  docker compose -f /root/allapp/deploy/docker-compose.yml restart caddy
+# الأسماء (be3li-demo-*) هي أسماء حاويات مشروع be3li-demo على الشبكة showcase_edge.
+# ترويسة السماح بالعرض داخل إطار (frame-ancestors) بتطلع من الواجهات نفسها، فما بتنضاف هون.
+
+be3li-app.{$DOMAIN} {
+	reverse_proxy be3li-demo-app:80
+}
+
+be3li-courier.{$DOMAIN} {
+	reverse_proxy be3li-demo-courier:80
+}
+
+be3li-web.{$DOMAIN} {
+	encode gzip
+	reverse_proxy be3li-demo-web:3000
+}
+
+be3li-admin.{$DOMAIN} {
+	encode gzip
+	reverse_proxy be3li-demo-admin:3001
+}
+
+be3li-api.{$DOMAIN} {
+	encode gzip
+	reverse_proxy be3li-demo-api:4000
+}
