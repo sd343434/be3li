@@ -16,6 +16,11 @@ export interface Env {
   /** Where LocalDiskStorage keeps uploaded files. */
   uploadDir: string;
   /** Set when files go to an S3-compatible bucket (Wasabi) instead of the local disk. */
+  /**
+   * The public demo: a fixed sign-in code for a fixed list of numbers, nothing
+   * real is sent or charged, and the sensitive admin actions are locked.
+   */
+  demo?: { code: string; phones: string[]; seedKey: string };
   s3?: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string };
 }
 
@@ -56,6 +61,17 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     }
   }
 
+  let demo: Env['demo'];
+  if (source.DEMO_MODE === 'true') {
+    const code = source.DEMO_OTP_CODE ?? '';
+    const phones = list(source.DEMO_PHONES);
+    const seedKey = source.DEMO_SEED_KEY ?? '';
+    if (!/^\d{6}$/.test(code)) throw new Error('DEMO_OTP_CODE must be 6 digits');
+    if (phones.length === 0) throw new Error('DEMO_PHONES must list the demo numbers');
+    if (seedKey.length < 32) throw new Error('DEMO_SEED_KEY must be at least 32 characters');
+    demo = { code, phones, seedKey };
+  }
+
   const region = source.DEFAULT_PHONE_REGION?.trim().toUpperCase();
 
   const storageDriver = source.STORAGE_DRIVER ?? 'local';
@@ -84,6 +100,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     corsOrigins: list(source.CORS_ORIGINS),
     trustProxy: source.TRUST_PROXY === 'true',
     uploadDir: source.UPLOAD_DIR || join(process.cwd(), 'storage'),
+    demo,
     s3,
   };
 }

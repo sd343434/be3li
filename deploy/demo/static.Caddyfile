@@ -1,0 +1,13 @@
+# بيقدّم نسخة الويب من تطبيق (ملفات ثابتة) ويسمح بعرضها داخل iframe من الموقع المحدد فقط.
+{
+	auto_https off
+	admin off
+}
+:80 {
+	root * /srv
+	encode gzip
+	header Content-Security-Policy "frame-ancestors {$FRAME_ANCESTORS:'self'}"
+	# كل المسارات بترجع لصفحة التطبيق (التنقّل داخله).
+	try_files {path} /index.html
+	file_server
+}

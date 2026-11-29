@@ -27,6 +27,11 @@ export class OtpService {
   }
 
   async request(phone: string, now = new Date()): Promise<OtpRequestResult> {
+    if (this.env.demo) {
+      // The demo: no message is sent to anyone. Its fixed numbers sign in with the fixed code, as often as visitors like.
+      if (!this.env.demo.phones.includes(phone)) throw new ApiError(403, 'demo_restricted', 'The demo works with its demo numbers only');
+      return { phone, expiresInSeconds: OTP_TTL_SECONDS, resendInSeconds: 0 };
+    }
     const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
     const recent = await this.prisma.otpCode.findMany({
       where: { phone, createdAt: { gt: hourAgo } },
@@ -76,6 +81,10 @@ export class OtpService {
 
   /** Throws unless `code` is the current valid code; a code works exactly once. */
   async verify(phone: string, code: string, now = new Date()): Promise<void> {
+    if (this.env.demo) {
+      if (!this.env.demo.phones.includes(phone) || code !== this.env.demo.code) throw new ApiError(400, 'otp_invalid', 'Invalid or expired code');
+      return;
+    }
     const otp = await this.prisma.otpCode.findFirst({
       where: { phone, consumedAt: null, expiresAt: { gt: now } },
       orderBy: { createdAt: 'desc' },

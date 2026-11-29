@@ -1,6 +1,7 @@
-import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiError } from '../common/api-error';
+import { ENV, type Env } from '../config/env';
 import { AuthService } from './auth.service';
 import { Public } from './decorators';
 import { OtpIpLimiter } from './otp-ip-limiter';
@@ -12,12 +13,14 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly ipLimiter: OtpIpLimiter,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   @Post('otp/request')
   @HttpCode(200)
   requestOtp(@Body() dto: RequestOtpDto, @Req() req: Request) {
-    if (!this.ipLimiter.take(req.ip ?? 'unknown')) {
+    // Demo visitors share a handful of numbers and send no messages: nothing to limit.
+    if (!this.env.demo && !this.ipLimiter.take(req.ip ?? 'unknown')) {
       throw new ApiError(429, 'otp_rate_limited', 'Too many code requests', { retryAfterSeconds: 3600 });
     }
     return this.auth.requestOtp(dto.phone);

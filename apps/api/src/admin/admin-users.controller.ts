@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from '@nest
 import type { Prisma, User } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
-import { CurrentUser, Roles } from '../auth/decorators';
+import { CurrentUser, DemoLocked, Roles } from '../auth/decorators';
 import { ApiError } from '../common/api-error';
 import { PrismaService } from '../prisma/prisma.service';
 import { toUserDto } from '../users/user.dto';
@@ -62,6 +62,8 @@ export class AdminUsersController {
     return { items: items.map(toUserDto), total };
   }
 
+  // Disabling an account or changing its role would lock visitors out of the demo accounts.
+  @DemoLocked()
   @Patch(':id')
   async update(
     @CurrentUser() admin: User,

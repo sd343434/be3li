@@ -7,8 +7,6 @@ apps/api/storage
 **/.env
 **/.env.local
 **/*.tsbuildinfo
-apps/mobile
-apps/courier
 store-assets
 docs
 deploy/.env

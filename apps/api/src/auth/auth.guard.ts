@@ -1,9 +1,10 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Role, User } from '@prisma/client';
 import { ApiError } from '../common/api-error';
 import { AuthService } from './auth.service';
-import { APPROVED_SELLER, IS_PUBLIC, ROLES } from './decorators';
+import { ENV, type Env } from '../config/env';
+import { APPROVED_SELLER, DEMO_LOCKED, IS_PUBLIC, ROLES } from './decorators';
 
 /** Pure permission check, kept separate so the rules are easy to test. */
 export function assertAllowed(
@@ -18,6 +19,8 @@ export function assertAllowed(
   }
 }
 
+export const demoLocked = () => new ApiError(403, 'demo_restricted', 'This is locked in the demo');
+
 /**
  * Global guard: authenticates every request unless the route is @Public(),
  * then applies @Roles() and @ApprovedSeller().
@@ -27,6 +30,7 @@ export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly auth: AuthService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -34,6 +38,7 @@ export class AuthGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 
     const request = context.switchToHttp().getRequest();
+    this.demoLock(request, this.reflector.getAllAndOverride<string[] | undefined>(DEMO_LOCKED, targets));
     const header: string | undefined = request.headers.authorization;
     const [scheme, token] = header?.split(' ') ?? [];
     if (scheme !== 'Bearer' || !token) throw new ApiError(401, 'unauthorized', 'Sign in required');
@@ -46,5 +51,13 @@ export class AuthGuard implements CanActivate {
       approvedSeller: this.reflector.getAllAndOverride<boolean>(APPROVED_SELLER, targets),
     });
     return true;
+  }
+
+  /** In the demo, locked routes answer only the seeding job (which proves itself with its key). */
+  private demoLock(request: { headers: Record<string, string | undefined>; body?: unknown }, fields: string[] | undefined): void {
+    if (!this.env.demo || !fields) return;
+    if (request.headers['x-demo-seed'] === this.env.demo.seedKey) return;
+    const body = request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>) : {};
+    if (fields.length === 0 || fields.some((f) => body[f] !== undefined)) throw demoLocked();
   }
 }

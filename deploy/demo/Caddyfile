@@ -1,0 +1,23 @@
+# واجهات النسخة التجريبية. ترويسة السماح بالـ iframe بتطلع من كل واجهة نفسها، فما في داعي تنضاف هون.
+be3li-app.{$DEMO_DOMAIN} {
+	reverse_proxy app:80
+}
+
+be3li-courier.{$DEMO_DOMAIN} {
+	reverse_proxy courier:80
+}
+
+be3li-web.{$DEMO_DOMAIN} {
+	encode gzip
+	reverse_proxy web:3000
+}
+
+be3li-admin.{$DEMO_DOMAIN} {
+	encode gzip
+	reverse_proxy admin:3001
+}
+
+be3li-api.{$DEMO_DOMAIN} {
+	encode gzip
+	reverse_proxy api:4000
+}

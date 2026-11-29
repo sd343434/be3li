@@ -1,0 +1,144 @@
+# النسخة التجريبية (Demo) من بيعلي: مشروع مستقل تماماً عن الإنتاج — قاعدة بياناته، ملفاته، ومفاتيحه.
+# القيم من deploy/demo/.env (بينشئه install-demo.sh).
+#   مع Caddy خاص فيها (إذا المنفذين 80/443 فاضيين):   docker compose --profile proxy up -d --build
+#   ورا خادم ويب موجود (الخدمات على 127.0.0.1 فقط):     docker compose up -d --build
+name: be3li-demo
+
+x-demo: &frame
+  FRAME_ANCESTORS: ${FRAME_PARENT:?}
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: be3li
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: be3li_demo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U be3li -d be3li_demo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ../..
+      target: api
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment: &api-env
+      NODE_ENV: production
+      PORT: "4000"
+      TZ: Asia/Amman
+      DATABASE_URL: postgresql://be3li:${POSTGRES_PASSWORD}@db:5432/be3li_demo
+      JWT_SECRET: ${JWT_SECRET:?}
+      OTP_PEPPER: ${OTP_PEPPER:?}
+      DEFAULT_PHONE_REGION: JO
+      TRUST_PROXY: "true"
+      UPLOAD_DIR: /data/uploads
+      CORS_ORIGINS: https://be3li-app.${DEMO_DOMAIN},https://be3li-courier.${DEMO_DOMAIN},https://be3li-web.${DEMO_DOMAIN},https://be3li-admin.${DEMO_DOMAIN}
+      # الوضع التجريبي: دخول برمز ثابت لهالأرقام فقط، لا رسائل ولا إشعارات ولا تخزين خارجي، والدفع وهمي.
+      DEMO_MODE: "true"
+      DEMO_OTP_CODE: ${DEMO_OTP_CODE:?}
+      DEMO_SEED_KEY: ${DEMO_SEED_KEY:?}
+      ADMIN_PHONES: "+962790000001"
+      DEMO_PHONES: "+962790000001,+962790000033,+962790000201,+962791112201,+962790000044,+962790000206,+962790000202,+962790000203,+962790000204,+962790000205"
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "127.0.0.1:${DEMO_PORT_BASE:-42}00:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  # بيعبّي البيانات التجريبية أول مرة، وبيرجّع كل شي لحالته كل ليلة الساعة 3 (توقيت عمّان).
+  seed:
+    build:
+      context: ../..
+      target: demo-seed
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      <<: *api-env
+      API_URL: http://api:4000
+    volumes:
+      - uploads:/data/uploads
+
+  web:
+    build:
+      context: ../..
+      target: web
+      args:
+        <<: *frame
+        NEXT_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
+        NEXT_PUBLIC_SITE_URL: https://be3li-web.${DEMO_DOMAIN}
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      API_URL: http://api:4000
+    ports:
+      - "127.0.0.1:${DEMO_PORT_BASE:-42}01:3000"
+
+  admin:
+    build:
+      context: ../..
+      target: admin
+      args:
+        <<: *frame
+        NEXT_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:${DEMO_PORT_BASE:-42}02:3001"
+
+  app:
+    build:
+      context: ../..
+      target: app-web
+      args:
+        EXPO_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
+    restart: unless-stopped
+    environment: *frame
+    ports:
+      - "127.0.0.1:${DEMO_PORT_BASE:-42}03:80"
+
+  courier:
+    build:
+      context: ../..
+      target: courier-web
+      args:
+        EXPO_PUBLIC_API_URL: https://be3li-api.${DEMO_DOMAIN}
+    restart: unless-stopped
+    environment: *frame
+    ports:
+      - "127.0.0.1:${DEMO_PORT_BASE:-42}04:80"
+
+  # اختياري (--profile proxy): Caddy بيستلم المنفذين 80/443 وبيطلّع الشهادات لحاله.
+  caddy:
+    image: caddy:2
+    profiles: [proxy]
+    restart: unless-stopped
+    depends_on: [web, admin, api, app, courier]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

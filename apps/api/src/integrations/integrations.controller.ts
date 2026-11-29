@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 import type { IntegrationKind } from '@be3li/shared';
-import { Roles } from '../auth/decorators';
+import { DemoLocked, Roles } from '../auth/decorators';
 import { ApiError } from '../common/api-error';
 import { IntegrationsService } from './integrations.service';
 
@@ -26,6 +26,7 @@ export class IntegrationsController {
     return this.integrations.view();
   }
 
+  @DemoLocked()
   @Post(':kind')
   @HttpCode(200)
   save(@Param('kind') kind: string, @Body() body: Record<string, unknown>) {
@@ -34,6 +35,7 @@ export class IntegrationsController {
     return this.integrations.save(kindOf(kind), body);
   }
 
+  @DemoLocked()
   @Post(':kind/test')
   @HttpCode(200)
   test(@Param('kind') kind: string, @Body() dto: TestDto) {

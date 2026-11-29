@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
 import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, Length } from 'class-validator';
-import { Public, Roles } from '../auth/decorators';
+import { DemoLocked, Public, Roles } from '../auth/decorators';
 import { SettingsService } from './settings.service';
 
 class UpdateSettingsDto {
@@ -85,6 +85,8 @@ export class SettingsController {
   }
 
   @Roles('admin')
+  // Where money goes is not for a shared demo account to change.
+  @DemoLocked('cliqAlias', 'cliqName', 'cardPaymentsEnabled')
   @Patch('admin/settings')
   update(@Body() dto: UpdateSettingsDto) {
     return this.settings.update(dto);

@@ -99,6 +99,7 @@ export const API_ERROR_CODES = [
   'driver_kind_mismatch',
   'sms_unavailable',
   'integration_invalid',
+  'demo_restricted',
   'internal_error',
 ] as const;
 

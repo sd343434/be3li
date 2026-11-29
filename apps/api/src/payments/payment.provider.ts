@@ -25,7 +25,7 @@ export class MockPaymentProvider implements PaymentProvider {
   readonly name = 'mock';
   constructor(@Inject(ENV) private readonly env: Env) {}
   async charge(): Promise<ChargeResult> {
-    if (this.env.nodeEnv === 'production') return { ok: false, reason: 'No card gateway is connected' };
+    if (this.env.nodeEnv === 'production' && !this.env.demo) return { ok: false, reason: 'No card gateway is connected' };
     return { ok: true, ref: `mock_${randomUUID()}` };
   }
   async refund(): Promise<{ ref: string }> {

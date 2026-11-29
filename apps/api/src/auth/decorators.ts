@@ -11,6 +11,15 @@ export const Public = () => SetMetadata(IS_PUBLIC, true);
 /** Route is limited to these roles. */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
 
+export const DEMO_LOCKED = 'demoLocked';
+
+/**
+ * Locked in the public demo, where the admin account is shared with every
+ * visitor. With field names, only requests that try to change those fields
+ * are refused; without, the whole route is.
+ */
+export const DemoLocked = (...fields: string[]) => SetMetadata(DEMO_LOCKED, fields);
+
 /** Route is limited to sellers the admin team approved (publishing listings). */
 export const ApprovedSeller = () => SetMetadata(APPROVED_SELLER, true);
 

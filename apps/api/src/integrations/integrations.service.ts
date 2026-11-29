@@ -83,6 +83,8 @@ export class IntegrationsService {
 
   /** The settings of a service, or null while it is switched off. */
   async get<K extends IntegrationKind>(kind: K): Promise<Configs[K] | null> {
+    // The demo never talks to an outside service: no SMS, no push, no bucket.
+    if (this.env.demo) return null;
     const config = (await this.all())[kind];
     return config.enabled ? config : null;
   }
