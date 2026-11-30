@@ -1,0 +1,4 @@
+# ما بينزلوا بملف البيع (scripts/package.sh بيستعمل git archive).
+/license-server export-ignore
+/scripts/package.sh export-ignore
+/.gitattributes export-ignore

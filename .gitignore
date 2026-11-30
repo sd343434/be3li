@@ -11,3 +11,5 @@ next-env.d.ts
 /apps/api/storage
 deploy/.env
 deploy/backups
+license-server/data
+license-server/.env

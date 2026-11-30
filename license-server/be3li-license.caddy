@@ -1,0 +1,6 @@
+# خادم تراخيص بيعلي ورا Caddy موقع الأعمال.
+# مكانه: allapp/deploy/sites/be3li-license.caddy  ثم أعد تشغيل Caddy.
+be3li-license.{$DOMAIN} {
+	encode gzip
+	reverse_proxy be3li-license:4100
+}

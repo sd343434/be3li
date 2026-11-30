@@ -96,7 +96,7 @@ docker compose -f /root/allapp/deploy/docker-compose.yml restart caddy
 | إعادة ضبط هلأ | `docker compose exec seed node /app/demo-seed/reset.mjs now` |
 | تشوف سجل التعبئة وإعادة الضبط | `docker compose logs seed` |
 | تحدّث لآخر نسخة | `git -C ../.. pull && docker compose up -d --build` |
-| تجهّز ملف الكود للبيع (zip) | `bash ../../scripts/package.sh` ← `dist/be3li-<النسخة>.zip` |
+| تجهّز ملف الكود للبيع (zip) | `bash ../../scripts/package.sh` ← `dist/be3li-<النسخة>.zip` (مقفول بكود تفعيل إذا خادم التراخيص شغّال) |
 | توقفها وتمسح بياناتها | `docker compose down -v` (واحذف `be3li.caddy` من `allapp/deploy/sites/`) |
 
 تغيير الدومين أو الموقع المسموح له بعد التنصيب: عدّل `deploy/demo/.env` وأعد البناء (`up -d --build`)،

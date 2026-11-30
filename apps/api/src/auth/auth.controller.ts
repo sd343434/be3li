@@ -3,11 +3,12 @@ import type { Request } from 'express';
 import { ApiError } from '../common/api-error';
 import { ENV, type Env } from '../config/env';
 import { AuthService } from './auth.service';
-import { Public } from './decorators';
+import { LicenseFree, Public } from './decorators';
 import { OtpIpLimiter } from './otp-ip-limiter';
 import { DemoAccessDto, RefreshDto, RequestOtpDto, VerifyOtpDto } from './dto';
 
 @Public()
+@LicenseFree()
 @Controller('auth')
 export class AuthController {
   constructor(

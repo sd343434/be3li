@@ -21,6 +21,7 @@ import { CourierController, DeliveriesController } from './deliveries/deliveries
 import { DeliveriesService } from './deliveries/deliveries.service';
 import { DispatchService } from './deliveries/dispatch.service';
 import { HealthController } from './health.controller';
+import { LicenseModule } from './license/license.module';
 import { ListingsController } from './listings/listings.controller';
 import { ListingsService } from './listings/listings.service';
 import { IntegrationsModule } from './integrations/integrations.module';
@@ -43,7 +44,7 @@ import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
-  imports: [AppConfigModule, PrismaModule, IntegrationsModule, SmsModule, StorageModule, NotificationsModule, AuthModule],
+  imports: [AppConfigModule, PrismaModule, LicenseModule, IntegrationsModule, SmsModule, StorageModule, NotificationsModule, AuthModule],
   controllers: [
     HealthController,
     UsersController,

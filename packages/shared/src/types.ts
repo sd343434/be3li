@@ -37,6 +37,13 @@ export interface OtpRequestResult {
   devCode?: string;
 }
 
+/** Whether this copy of the platform needs an activation code, and the domain it is activated for. */
+export interface LicenseStatus {
+  required: boolean;
+  active: boolean;
+  domain: string | null;
+}
+
 export type DemoAccountKind = 'admin' | 'dispatcher' | 'courier' | 'seller' | 'buyer';
 
 export interface DemoAccount {
@@ -114,6 +121,11 @@ export const API_ERROR_CODES = [
   'sms_unavailable',
   'integration_invalid',
   'demo_restricted',
+  'license_required',
+  'license_invalid',
+  'license_used',
+  'license_domain_invalid',
+  'license_unreachable',
   'internal_error',
 ] as const;
 

@@ -7,6 +7,7 @@ import type { MessageKey } from '@be3li/shared';
 import { Be3liMark } from '@be3li/ui/web';
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { Icon, type IconName } from './icons';
+import { LicenseGate } from './LicenseGate';
 
 const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/', label: 'dash.title', icon: 'grid' },
@@ -58,6 +59,7 @@ export function AdminShell({ children, aside, bare = false }: { children: ReactN
   }
 
   return (
+    <LicenseGate>
     <div className="adm">
       <aside className="adm-rail">
         <Link href="/" className="adm-round adm-logo" aria-label={t('brand.admin')}>
@@ -117,5 +119,6 @@ export function AdminShell({ children, aside, bare = false }: { children: ReactN
         {bare ? children : <main className="adm-page stack">{children}</main>}
       </div>
     </div>
+    </LicenseGate>
   );
 }

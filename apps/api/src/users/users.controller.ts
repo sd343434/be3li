@@ -2,7 +2,7 @@ import { Body, Controller, Get, Patch } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { IsIn, IsOptional, IsString, Length } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { CurrentUser } from '../auth/decorators';
+import { CurrentUser, LicenseFree } from '../auth/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { toUserDto } from './user.dto';
 
@@ -22,6 +22,8 @@ class UpdateMeDto {
 export class UsersController {
   constructor(private readonly prisma: PrismaService) {}
 
+  // The panel loads the signed-in admin before it can show the activation screen.
+  @LicenseFree()
   @Get()
   me(@CurrentUser() user: User) {
     return toUserDto(user);

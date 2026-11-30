@@ -61,6 +61,7 @@ import type {
   ApiErrorCode,
   AuthResult,
   DemoAccess,
+  LicenseStatus,
   AuthTokens,
   ClientApp,
   Locale,
@@ -188,6 +189,11 @@ export function createApiClient(options: ApiClientOptions) {
   return {
     async requestOtp(phone: string): Promise<OtpRequestResult> {
       return parse(await raw('/auth/otp/request', { method: 'POST', body: JSON.stringify({ phone }) }));
+    },
+
+    /** Whether this copy needs an activation code (a sold copy, before its buyer activates it). */
+    async license(): Promise<LicenseStatus> {
+      return parse(await raw('/license', { method: 'GET' }));
     },
 
     /** The demo accounts this app's sign-in screen can offer (empty outside a public demo). */
@@ -472,6 +478,7 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     admin: {
+      activateLicense: (code: string, domain: string) => post<LicenseStatus>('/admin/license', { code, domain }),
       integrations: () => authed<IntegrationsView>('/admin/integrations'),
       saveIntegration: (kind: IntegrationKind, input: SmsIntegrationInput | PushIntegrationInput | StorageIntegrationInput) => post<IntegrationsView>(`/admin/integrations/${kind}`, input),
       testIntegration: (kind: IntegrationKind, body: { phone?: string } = {}) => post<IntegrationTestResult>(`/admin/integrations/${kind}/test`, body),

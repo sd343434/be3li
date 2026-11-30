@@ -1,0 +1,27 @@
+# خادم تراخيص بيعلي ورا Caddy تبع موقع الأعمال (نفس طريقة النسخة التجريبية): بدون منافذ منشورة.
+# القيم من license-server/.env (بينشئه install.sh).
+name: be3li-license
+
+services:
+  license:
+    image: node:20-alpine
+    container_name: be3li-license
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    user: node
+    environment:
+      PORT: "4100"
+      DATA_DIR: /data
+      ADMIN_KEY: ${ADMIN_KEY:?}
+      PUBLIC_URL: ${PUBLIC_URL:?}
+    volumes:
+      - ./server.mjs:/app/server.mjs:ro
+      - ./admin.html:/app/admin.html:ro
+      - ./data:/data
+    networks: [edge]
+
+networks:
+  edge:
+    external: true
+    name: showcase_edge

@@ -77,7 +77,13 @@ everything. The first run takes several minutes.
 bash /root/be3li/deploy/otp.sh
 ```
 
-**5. Connect your services.** In the admin panel open **Integrations** (الربط والخدمات) and connect:
+**5. Activate your copy.** The panel first shows **Activate this copy**. Enter the activation code you
+received with your purchase and your main domain (e.g. `yourdomain.com`). A code activates once and ties the
+platform to that domain: the site, the panel and the API must be on it or under it. Until then the API answers
+nothing but sign-in. The server needs outbound HTTPS access for this step and for a daily licence check.
+Development on `localhost` needs no code. To move to another domain, ask the seller to release your code.
+
+**6. Connect your services.** In the admin panel open **Integrations** (الربط والخدمات) and connect:
 
 - **SMS provider** — any provider with an HTTP send URL. Until this is connected, only the admin numbers can sign in.
 - **Firebase** — the service-account file, for push notifications.
@@ -85,7 +91,7 @@ bash /root/be3li/deploy/otp.sh
 
 Each service has a button to test the connection. Secrets are stored encrypted and are never shown again.
 
-**6. Platform settings.** In **Settings** set the currency, deposit percentage, commission, delivery fees,
+**7. Platform settings.** In **Settings** set the currency, deposit percentage, commission, delivery fees,
 auction fees and the bank-transfer (CliQ) account that wallet top-ups are paid to. Users pay by topping up
 their wallet with a transfer that the admin confirms; no card gateway is bundled.
 

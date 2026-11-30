@@ -4,9 +4,13 @@ import type { Role, User } from '@prisma/client';
 export const IS_PUBLIC = 'isPublic';
 export const ROLES = 'roles';
 export const APPROVED_SELLER = 'approvedSeller';
+export const LICENSE_FREE = 'licenseFree';
 
 /** Route needs no sign-in. Everything else requires a valid access token. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+/** Route answers even before a sold copy is activated: signing in, and the activation itself. */
+export const LicenseFree = () => SetMetadata(LICENSE_FREE, true);
 
 /** Route is limited to these roles. */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);

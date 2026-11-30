@@ -4,7 +4,8 @@ import type { Role, User } from '@prisma/client';
 import { ApiError } from '../common/api-error';
 import { AuthService } from './auth.service';
 import { ENV, type Env } from '../config/env';
-import { APPROVED_SELLER, DEMO_LOCKED, IS_PUBLIC, ROLES } from './decorators';
+import { LicenseService } from '../license/license.service';
+import { APPROVED_SELLER, DEMO_LOCKED, IS_PUBLIC, LICENSE_FREE, ROLES } from './decorators';
 
 /** Pure permission check, kept separate so the rules are easy to test. */
 export function assertAllowed(
@@ -22,22 +23,27 @@ export function assertAllowed(
 export const demoLocked = () => new ApiError(403, 'demo_restricted', 'This is locked in the demo');
 
 /**
- * Global guard: authenticates every request unless the route is @Public(),
- * then applies @Roles() and @ApprovedSeller().
+ * Global guard: a sold copy answers only once activated (LicenseService), then
+ * every request is authenticated unless the route is @Public(), and @Roles()
+ * and @ApprovedSeller() are applied.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly auth: AuthService,
+    private readonly license: LicenseService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const targets = [context.getHandler(), context.getClass()];
+    const request = context.switchToHttp().getRequest();
+    if (this.license.required && !this.reflector.getAllAndOverride<boolean>(LICENSE_FREE, targets)) {
+      await this.license.assert(request.headers.origin);
+    }
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 
-    const request = context.switchToHttp().getRequest();
     this.demoLock(request, this.reflector.getAllAndOverride<string[] | undefined>(DEMO_LOCKED, targets));
     const header: string | undefined = request.headers.authorization;
     const [scheme, token] = header?.split(' ') ?? [];
