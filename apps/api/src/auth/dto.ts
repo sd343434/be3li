@@ -24,6 +24,11 @@ export class VerifyOtpDto {
   locale?: Locale;
 }
 
+export class DemoAccessDto {
+  @IsIn(['mobile', 'web', 'admin', 'courier'])
+  app!: ClientApp;
+}
+
 export class RefreshDto {
   @IsString()
   @Length(20, 200)

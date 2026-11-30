@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiClientError, errorKey, type MessageKey } from '@be3li/shared';
+import { ApiClientError, errorKey, type DemoAccess, type DemoAccount, type MessageKey } from '@be3li/shared';
 import { useAuth, useI18n } from './providers';
 
 /** Phone number → 6-digit code. `subtitle` lets the admin panel show its own note. */
@@ -19,7 +19,21 @@ export function LoginForm({ subtitle }: { subtitle?: MessageKey }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
 
+  const [demo, setDemo] = useState<DemoAccess | null>(null);
+
   const waitSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
+
+  // A public demo lists its accounts here; everywhere else the list is empty.
+  useEffect(() => {
+    let alive = true;
+    api
+      .demoAccess()
+      .then((access) => alive && setDemo(access))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (step !== 'code' || waitSeconds === 0) return;
@@ -55,6 +69,18 @@ export function LoginForm({ subtitle }: { subtitle?: MessageKey }) {
     } catch (e) {
       fail(e);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enterDemo(account: DemoAccount) {
+    if (busy || !demo?.code) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await verifyOtp(account.phone, demo.code, locale);
+    } catch (e) {
+      fail(e);
       setBusy(false);
     }
   }
@@ -106,6 +132,18 @@ export function LoginForm({ subtitle }: { subtitle?: MessageKey }) {
         <button className="btn btn-brand btn-block" disabled={busy || phone.trim().length < 6}>
           {busy ? t('common.loading') : t('auth.sendCode')}
         </button>
+        {demo?.code && demo.accounts.length > 0 ? (
+          <section className="demo-accounts" aria-labelledby="demo-accounts-title">
+            <strong id="demo-accounts-title">{t('auth.demoTitle')}</strong>
+            <span className="hint">{t('auth.demoHint', { code: `⁦${demo.code}⁩` })}</span>
+            {demo.accounts.map((account) => (
+              <button key={account.phone} type="button" className="btn btn-outline btn-block" disabled={busy} onClick={() => enterDemo(account)}>
+                <span>{t(`auth.demo.${account.kind}`)}</span>
+                <span className="hint ltr">{account.phone}</span>
+              </button>
+            ))}
+          </section>
+        ) : null}
       </form>
     );
   }
@@ -117,6 +155,7 @@ export function LoginForm({ subtitle }: { subtitle?: MessageKey }) {
         <p className="muted">{t('auth.codeSubtitle', { phone: `⁦${sentTo}⁩` })}</p>
       </div>
       {devCode ? <div className="notice notice-info">{t('auth.devCode', { code: devCode })}</div> : null}
+      {demo?.code ? <div className="notice notice-info">{t('auth.demoCode', { code: `⁦${demo.code}⁩` })}</div> : null}
       <div className="field">
         <label htmlFor="code">{t('auth.code')}</label>
         <input

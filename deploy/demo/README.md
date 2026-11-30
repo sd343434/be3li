@@ -16,6 +16,10 @@
 | لوحة الإدارة | Admin panel | `https://be3li-admin.app.kigofi.com` | حاسوب | مشرف / Admin | `+962790000001` |
 | الخادم | API | `https://be3li-api.app.kigofi.com` | — | — | — |
 
+**الدخول بكبسة:** شاشة الدخول بكل واجهة بتعرض صندوق «حسابات تجريبية» فيه حسابات هاي الواجهة (مشرف باللوحة، مشتري وبائع
+بالتطبيق والموقع، مندوب بتطبيق المندوب) مع الرمز؛ الزائر بيكبس على الحساب وبيدخل مباشرة بدون ما يكتب رقم ولا رمز.
+إذا بدك توزّع الرمز بنفسك وما ينعرض، حط `DEMO_SHOW_ACCOUNTS=false` بـ `deploy/demo/.env` وأعد تشغيل الخادم (`docker compose up -d api`).
+
 الروابط فوق على افتراض إن دومين موقع الأعمال (`DOMAIN` عنده) هو `app.kigofi.com`. الواجهات دايماً على
 `be3li-<الاسم>.<دومين موقع الأعمال>`، والموقع الوحيد المسموح له يعرضها داخل إطار هو `https://<دومين موقع الأعمال>`.
 
@@ -74,7 +78,7 @@ docker compose -f /root/allapp/deploy/docker-compose.yml restart caddy
 
 ## شو مختلف عن الإنتاج
 
-- **الدخول:** الأرقام التجريبية فقط، برمز ثابت، بدون أي رسالة. أي رقم ثاني بينرفض. ما في حد لعدد مرات الدخول
+- **الدخول:** الأرقام التجريبية فقط، برمز ثابت، بدون أي رسالة. الحسابات والرمز معروضين على شاشة الدخول (`GET /auth/demo`). أي رقم ثاني بينرفض. ما في حد لعدد مرات الدخول
   (زوّار كثير على نفس الرقم).
 - **العرض داخل iframe:** كل واجهة بتبعت `Content-Security-Policy: frame-ancestors <الموقع المسموح>`، وما في
   `X-Frame-Options`. المتصفح بيرفض يعرضها داخل أي موقع ثاني. تسجيل الدخول بيتخزّن بتخزين المتصفح (مش كوكيز)
@@ -92,6 +96,7 @@ docker compose -f /root/allapp/deploy/docker-compose.yml restart caddy
 | إعادة ضبط هلأ | `docker compose exec seed node /app/demo-seed/reset.mjs now` |
 | تشوف سجل التعبئة وإعادة الضبط | `docker compose logs seed` |
 | تحدّث لآخر نسخة | `git -C ../.. pull && docker compose up -d --build` |
+| تجهّز ملف الكود للبيع (zip) | `bash ../../scripts/package.sh` ← `dist/be3li-<النسخة>.zip` |
 | توقفها وتمسح بياناتها | `docker compose down -v` (واحذف `be3li.caddy` من `allapp/deploy/sites/`) |
 
 تغيير الدومين أو الموقع المسموح له بعد التنصيب: عدّل `deploy/demo/.env` وأعد البناء (`up -d --build`)،

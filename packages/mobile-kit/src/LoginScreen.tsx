@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
-import { ApiClientError, errorKey, type MessageKey } from '@be3li/shared';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { ApiClientError, errorKey, type DemoAccess, type DemoAccount, type MessageKey } from '@be3li/shared';
 import { Be3liAppIcon, Be3liLogo } from '@be3li/ui/native';
 import { useAuth } from './auth';
 import { AppText, Button, Direction, Field, LanguageToggle, Notice } from './components';
 import { useI18n } from './i18n';
-import { colors, fonts, space } from './theme';
+import { colors, fonts, radius, space, touch } from './theme';
 
 interface Props {
   /** `courier` shows the delivery app's identity and its sign-in note. */
@@ -28,7 +28,21 @@ export function LoginScreen({ variant, topInset = 0 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
 
+  const [demo, setDemo] = useState<DemoAccess | null>(null);
+
   const waitSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
+
+  // A public demo lists its accounts here; everywhere else the list is empty.
+  useEffect(() => {
+    let alive = true;
+    api
+      .demoAccess()
+      .then((access) => alive && setDemo(access))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api]);
 
   useEffect(() => {
     if (step !== 'code' || waitSeconds === 0) return;
@@ -63,6 +77,18 @@ export function LoginScreen({ variant, topInset = 0 }: Props) {
     } catch (e) {
       fail(e);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enterDemo(account: DemoAccount) {
+    if (busy || !demo?.code) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await verifyOtp(account.phone, demo.code, locale);
+    } catch (e) {
+      fail(e);
       setBusy(false);
     }
   }
@@ -146,6 +172,42 @@ export function LoginScreen({ variant, topInset = 0 }: Props) {
                 loading={busy}
                 disabled={phone.trim().length < 6}
               />
+              {demo?.code && demo.accounts.length > 0 ? (
+                <View style={{ gap: space.sm, padding: space.md, borderRadius: radius.card, backgroundColor: colors.bg }}>
+                  <AppText variant="label">{t('auth.demoTitle')}</AppText>
+                  <AppText variant="muted" style={{ fontSize: 13, lineHeight: 20 }}>
+                    {t('auth.demoHint', { code: `⁦${demo.code}⁩` })}
+                  </AppText>
+                  {demo.accounts.map((account) => (
+                    <Pressable
+                      key={account.phone}
+                      testID={`demo-${account.kind}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: busy }}
+                      disabled={busy}
+                      onPress={() => enterDemo(account)}
+                      style={{
+                        minHeight: touch.min,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: space.md,
+                        paddingHorizontal: space.md,
+                        borderRadius: radius.button,
+                        borderWidth: 1.5,
+                        borderColor: colors.ink,
+                        backgroundColor: colors.screen,
+                        opacity: busy ? 0.5 : 1,
+                      }}
+                    >
+                      <AppText style={{ fontFamily: fonts.heading, fontSize: 15 }}>{t(`auth.demo.${account.kind}`)}</AppText>
+                      <AppText variant="muted" style={{ fontSize: 13, writingDirection: 'ltr' }}>
+                        {account.phone}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
             </View>
           ) : (
             <View style={{ gap: space.lg }}>
@@ -156,6 +218,7 @@ export function LoginScreen({ variant, topInset = 0 }: Props) {
                 <AppText variant="muted">{t('auth.codeSubtitle', { phone: `⁦${sentTo}⁩` })}</AppText>
               </View>
               {devCode ? <Notice tone="info" text={t('auth.devCode', { code: devCode })} /> : null}
+              {demo?.code ? <Notice tone="info" text={t('auth.demoCode', { code: `⁦${demo.code}⁩` })} /> : null}
               <Field
                 testID="code"
                 label={t('auth.code')}

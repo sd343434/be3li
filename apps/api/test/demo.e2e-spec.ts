@@ -63,6 +63,35 @@ describe('The public demo', () => {
     expect((await http().post('/auth/otp/verify').send({ phone: '+962790000999', code: '246810', app: 'mobile' })).body.code).toBe('otp_invalid');
   });
 
+  it('offers each sign-in screen the demo accounts that app lets in, with the code', async () => {
+    // Before seeding there is nobody to offer.
+    expect((await http().get('/auth/demo?app=web').expect(200)).body).toEqual({ code: '246810', accounts: [] });
+    await signIn(ADMIN, 'admin');
+    const buyer = await signIn(BUYER, 'mobile');
+    await prisma.user.update({ where: { id: buyer.user.id }, data: { name: 'سارة' } });
+
+    expect((await http().get('/auth/demo?app=admin').expect(200)).body).toEqual({ code: '246810', accounts: [{ kind: 'admin', phone: ADMIN, name: null }] });
+    expect((await http().get('/auth/demo?app=web').expect(200)).body.accounts).toEqual([{ kind: 'buyer', phone: BUYER, name: 'سارة' }]);
+    expect((await http().get('/auth/demo?app=courier').expect(200)).body.accounts).toEqual([]);
+    // An approved seller is offered as one; a disabled account is not offered at all.
+    await prisma.user.update({ where: { id: buyer.user.id }, data: { role: 'seller', sellerStatus: 'approved' } });
+    expect((await http().get('/auth/demo?app=mobile').expect(200)).body.accounts).toEqual([{ kind: 'seller', phone: BUYER, name: 'سارة' }]);
+    await prisma.user.update({ where: { id: buyer.user.id }, data: { isActive: false } });
+    expect((await http().get('/auth/demo?app=mobile').expect(200)).body.accounts).toEqual([]);
+    expect((await http().get('/auth/demo').expect(400)).body.code).toBe('validation_failed');
+  });
+
+  it('keeps the accounts and the code to itself when told to, and outside a demo', async () => {
+    for (const env of [demoEnv({ DEMO_SHOW_ACCOUNTS: 'false' }), loadEnv({ ...process.env, DEMO_MODE: 'false' })]) {
+      const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(ENV).useValue(env).compile();
+      const other = moduleRef.createNestApplication();
+      setupApp(other);
+      await other.init();
+      expect((await request(other.getHttpServer()).get('/auth/demo?app=web').expect(200)).body).toEqual({ code: null, accounts: [] });
+      await other.close();
+    }
+  });
+
   it('locks what a shared admin account must not change', async () => {
     const admin = { Authorization: `Bearer ${(await signIn(ADMIN, 'admin')).accessToken}` };
     const buyer = await signIn(BUYER, 'mobile');

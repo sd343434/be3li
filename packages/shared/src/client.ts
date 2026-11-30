@@ -60,6 +60,7 @@ import type {
   UploadRef,
   ApiErrorCode,
   AuthResult,
+  DemoAccess,
   AuthTokens,
   ClientApp,
   Locale,
@@ -187,6 +188,11 @@ export function createApiClient(options: ApiClientOptions) {
   return {
     async requestOtp(phone: string): Promise<OtpRequestResult> {
       return parse(await raw('/auth/otp/request', { method: 'POST', body: JSON.stringify({ phone }) }));
+    },
+
+    /** The demo accounts this app's sign-in screen can offer (empty outside a public demo). */
+    async demoAccess(): Promise<DemoAccess> {
+      return parse(await raw(`/auth/demo?app=${options.app}`, { method: 'GET' }));
     },
 
     async verifyOtp(phone: string, code: string, locale?: Locale): Promise<AuthResult> {

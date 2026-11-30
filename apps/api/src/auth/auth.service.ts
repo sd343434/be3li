@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
-import type { User } from '@prisma/client';
-import type { AuthResult, AuthTokens, ClientApp, Locale } from '@be3li/shared';
+import type { Role, User } from '@prisma/client';
+import type { AuthResult, AuthTokens, ClientApp, DemoAccess, DemoAccountKind, Locale } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { normalizePhone, toAsciiDigits } from '../common/phone';
 import { ENV, type Env } from '../config/env';
@@ -17,6 +17,15 @@ export interface AccessTokenPayload {
 }
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** Which accounts each app lets in. */
+const admits = (app: ClientApp, role: Role): boolean =>
+  app === 'admin'
+    ? // The panel also admits a delivery company's dispatcher, who sees only the company's pages.
+      role === 'admin' || role === 'dispatcher'
+    : app === 'courier'
+      ? role === 'courier'
+      : role !== 'courier' && role !== 'dispatcher';
 
 @Injectable()
 export class AuthService {
@@ -35,6 +44,30 @@ export class AuthService {
 
   requestOtp(rawPhone: string) {
     return this.otp.request(this.parsePhone(rawPhone));
+  }
+
+  /**
+   * The public demo's sign-in screens offer its accounts for one-tap entry:
+   * the first demo number of each kind that this app lets in, with the fixed code.
+   */
+  async demoAccess(app: ClientApp): Promise<DemoAccess> {
+    const demo = this.env.demo;
+    if (!demo?.showAccounts) return { code: null, accounts: [] };
+    const users = await this.prisma.user.findMany({
+      where: { phone: { in: demo.phones }, isActive: true },
+      select: { phone: true, name: true, role: true, sellerStatus: true },
+    });
+    const accounts: DemoAccess['accounts'] = [];
+    for (const phone of demo.phones) {
+      const user = users.find((u) => u.phone === phone);
+      if (!user || !admits(app, user.role)) continue;
+      const kind: DemoAccountKind =
+        user.role === 'buyer' || user.role === 'seller' ? (user.sellerStatus === 'approved' ? 'seller' : 'buyer') : user.role;
+      // The admin can use the shop too, but that is not what a visitor opens the shop to see.
+      if (kind === 'admin' && app !== 'admin') continue;
+      if (!accounts.some((a) => a.kind === kind)) accounts.push({ kind, phone, name: user.name });
+    }
+    return { code: demo.code, accounts };
   }
 
   async verifyOtp(input: {
@@ -73,14 +106,7 @@ export class AuthService {
 
     if (!user.isActive) throw new ApiError(403, 'account_disabled', 'Account disabled');
 
-    const allowed =
-      app === 'admin'
-        ? // The panel also admits a delivery company's dispatcher, who sees only the company's pages.
-          user.role === 'admin' || user.role === 'dispatcher'
-        : app === 'courier'
-          ? user.role === 'courier'
-          : user.role !== 'courier' && user.role !== 'dispatcher';
-    if (!allowed) throw new ApiError(403, 'wrong_app', 'This account cannot sign in from this app');
+    if (!admits(app, user.role)) throw new ApiError(403, 'wrong_app', 'This account cannot sign in from this app');
 
     return user;
   }

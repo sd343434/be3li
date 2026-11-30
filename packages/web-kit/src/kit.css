@@ -237,6 +237,19 @@ a {
   width: 100%;
   max-width: 420px;
 }
+/* The public demo's one-click accounts, under the sign-in form. */
+.demo-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+.demo-accounts .btn {
+  justify-content: space-between;
+  background: var(--color-screen);
+}
 .auth-brand {
   display: flex;
   flex-direction: column;

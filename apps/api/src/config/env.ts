@@ -20,7 +20,7 @@ export interface Env {
    * The public demo: a fixed sign-in code for a fixed list of numbers, nothing
    * real is sent or charged, and the sensitive admin actions are locked.
    */
-  demo?: { code: string; phones: string[]; seedKey: string };
+  demo?: { code: string; phones: string[]; seedKey: string; showAccounts: boolean };
   s3?: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string };
 }
 
@@ -69,7 +69,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (!/^\d{6}$/.test(code)) throw new Error('DEMO_OTP_CODE must be 6 digits');
     if (phones.length === 0) throw new Error('DEMO_PHONES must list the demo numbers');
     if (seedKey.length < 32) throw new Error('DEMO_SEED_KEY must be at least 32 characters');
-    demo = { code, phones, seedKey };
+    // The sign-in screens list the demo accounts for one-tap entry, unless this is switched off.
+    demo = { code, phones, seedKey, showAccounts: source.DEMO_SHOW_ACCOUNTS !== 'false' };
   }
 
   const region = source.DEFAULT_PHONE_REGION?.trim().toUpperCase();

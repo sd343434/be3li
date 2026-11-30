@@ -37,6 +37,20 @@ export interface OtpRequestResult {
   devCode?: string;
 }
 
+export type DemoAccountKind = 'admin' | 'dispatcher' | 'courier' | 'seller' | 'buyer';
+
+export interface DemoAccount {
+  kind: DemoAccountKind;
+  phone: string;
+  name: string | null;
+}
+
+/** What the sign-in screen of a public demo offers. Outside a demo: no code, no accounts. */
+export interface DemoAccess {
+  code: string | null;
+  accounts: DemoAccount[];
+}
+
 export interface AuthResult extends AuthTokens {
   user: User;
 }

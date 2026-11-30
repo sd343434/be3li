@@ -1,11 +1,11 @@
-import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiError } from '../common/api-error';
 import { ENV, type Env } from '../config/env';
 import { AuthService } from './auth.service';
 import { Public } from './decorators';
 import { OtpIpLimiter } from './otp-ip-limiter';
-import { RefreshDto, RequestOtpDto, VerifyOtpDto } from './dto';
+import { DemoAccessDto, RefreshDto, RequestOtpDto, VerifyOtpDto } from './dto';
 
 @Public()
 @Controller('auth')
@@ -24,6 +24,11 @@ export class AuthController {
       throw new ApiError(429, 'otp_rate_limited', 'Too many code requests', { retryAfterSeconds: 3600 });
     }
     return this.auth.requestOtp(dto.phone);
+  }
+
+  @Get('demo')
+  demoAccess(@Query() dto: DemoAccessDto) {
+    return this.auth.demoAccess(dto.app);
   }
 
   @Post('otp/verify')
