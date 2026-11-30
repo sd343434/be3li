@@ -25,16 +25,16 @@ if [ -n "${LICENSE_URL:-}" ]; then
   LICENSE_URL=${LICENSE_URL%/}
   # المفتاح العام وعنوان الخادم بينكتبوا داخل النسخة المباعة: بدونهم ما بتطلب تفعيل.
   ISSUER=$(curl -fsS --max-time 15 "$LICENSE_URL/issuer") || { echo "ما قدرت أوصل لخادم التراخيص: $LICENSE_URL" >&2; exit 1; }
-  ISSUER="$ISSUER" node -e '
-    const { publicKey, url } = JSON.parse(process.env.ISSUER);
-    if (!/^[A-Za-z0-9+\/=]{40,}$/.test(publicKey) || !/^https?:\/\/[^\s"\x27]+$/.test(url)) throw new Error("bad issuer answer");
-    const file = process.argv[1];
-    const fs = require("fs");
-    const source = fs.readFileSync(file, "utf8");
-    const next = source.replace("{ publicKey: \x27\x27, url: \x27\x27 }", `{ publicKey: \x27${publicKey}\x27, url: \x27${url}\x27 }`);
-    if (next === source) throw new Error("issuer.ts changed shape");
-    fs.writeFileSync(file, next);
-  ' "$WORK/$NAME/apps/api/src/license/issuer.ts"
+  # بدون node: الخادم اللي بنجهّز عليه الملف ممكن يكون عليه Docker بس.
+  PUBLIC_KEY=$(printf '%s' "$ISSUER" | sed -n 's/.*"publicKey":"\([^"]*\)".*/\1/p')
+  ISSUER_URL=$(printf '%s' "$ISSUER" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
+  [[ $PUBLIC_KEY =~ ^[A-Za-z0-9+/=]{40,}$ && $ISSUER_URL =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] || { echo "جواب خادم التراخيص مش مفهوم." >&2; exit 1; }
+  FILE="$WORK/$NAME/apps/api/src/license/issuer.ts"
+  SOURCE=$(cat "$FILE")
+  EMPTY="{ publicKey: '', url: '' }"
+  NEXT=${SOURCE/"$EMPTY"/"{ publicKey: '$PUBLIC_KEY', url: '$ISSUER_URL' }"}
+  [ "$NEXT" != "$SOURCE" ] || { echo "issuer.ts تغيّر شكله." >&2; exit 1; }
+  printf '%s\n' "$NEXT" > "$FILE"
   echo "النسخة مقفولة بكود تفعيل (خادم التراخيص: $LICENSE_URL)"
 else
   echo "تنبيه: ما في خادم تراخيص (LICENSE_URL)، فالنسخة بتشتغل بدون كود تفعيل." >&2
@@ -42,5 +42,9 @@ fi
 
 mkdir -p dist
 rm -f "$OUT"
-(cd "$WORK" && zip -qr "$OUT" "$NAME")
+if command -v zip >/dev/null 2>&1; then
+  (cd "$WORK" && zip -qr "$OUT" "$NAME")
+else
+  (cd "$WORK" && python3 -m zipfile -c "$OUT" "$NAME")
+fi
 echo "dist/$NAME.zip ($(du -h "$OUT" | cut -f1))"
