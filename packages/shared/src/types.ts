@@ -42,6 +42,11 @@ export interface LicenseStatus {
   required: boolean;
   active: boolean;
   domain: string | null;
+  /** `sale`: bought, never runs out. `rent`: paid month by month. Null when not activated. */
+  kind: 'sale' | 'rent' | null;
+  /** Rented copies: when the paid days end, and when the copy stops (after the days of grace). */
+  expiresAt: string | null;
+  stopsAt: string | null;
 }
 
 export type DemoAccountKind = 'admin' | 'dispatcher' | 'courier' | 'seller' | 'buyer';
@@ -124,6 +129,7 @@ export const API_ERROR_CODES = [
   'license_required',
   'license_invalid',
   'license_used',
+  'license_expired',
   'license_domain_invalid',
   'license_unreachable',
   'internal_error',

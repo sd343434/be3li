@@ -13,14 +13,18 @@
   h1 { font-size:22px; margin:0; }
   .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; }
   form { display:flex; gap:8px; flex-wrap:wrap; }
+  select { height:44px; padding:0 10px; border:1px solid var(--line); border-radius:10px; font:inherit; background:#fff; }
+  #days { flex:0 0 110px; min-width:0; }
+  h2 { font-size:17px; margin:0 0 8px; }
+  .details { white-space:pre-wrap; max-width:420px; }
   input { flex:1; min-width:200px; height:44px; padding:0 12px; border:1px solid var(--line); border-radius:10px; font:inherit; }
   button { height:44px; padding:0 16px; border:0; border-radius:10px; background:var(--ink); color:#fff; font:inherit; cursor:pointer; }
   button.small { height:34px; padding:0 10px; background:#fff; color:var(--ink); border:1px solid var(--line); }
   .scroll { overflow-x:auto; }
-  table { width:100%; border-collapse:collapse; min-width:720px; }
+  table { width:100%; border-collapse:collapse; min-width:860px; }
   th, td { text-align:start; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
   th { color:var(--muted); font-weight:500; font-size:13px; }
-  code { direction:ltr; unicode-bidi:isolate; font:13px ui-monospace, Menlo, Consolas, monospace; }
+  code { white-space:nowrap; direction:ltr; unicode-bidi:isolate; font:13px ui-monospace, Menlo, Consolas, monospace; }
   .tag { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; background:#eef2f6; }
   .tag.on { background:#d6f0ec; color:#0b5d52; } .tag.off { background:#fef3f2; color:#b42318; }
   .muted { color:var(--muted); } .actions { display:flex; gap:6px; flex-wrap:wrap; }
@@ -39,16 +43,30 @@
   <section class="card" id="create" hidden>
     <form id="create-form">
       <input id="buyer" placeholder="اسم المشتري أو رقم الطلب" maxlength="120" required>
+      <select id="kind" aria-label="نوع الكود">
+        <option value="sale">بيع (دائم)</option>
+        <option value="rent">إيجار</option>
+      </select>
+      <input id="days" type="number" min="1" max="3660" value="30" aria-label="عدد أيام الإيجار" title="عدد أيام الإيجار" hidden>
       <button>كود جديد</button>
     </form>
-    <p class="muted" style="margin:8px 0 0">كل كود بيتفعّل على دومين واحد فقط. «تفعيل من جديد» بيسمح للمشتري ينقل لدومين ثاني، و«إلغاء» بيوقف الكود.</p>
+    <p class="muted" style="margin:8px 0 0">كل كود بيتفعّل مرة وحدة على دومين واحد. كود البيع دائم. كود الإيجار بيشغّل النسخة عدد الأيام المحدد (30 = شهر)، وبعدها مهلة 3 أيام مع تنبيه بلوحة العميل ثم بتتوقف لحد ما يفعّل كود الشهر الجديد. «تفعيل من جديد» بيسمح للعميل ينقل لدومين ثاني، و«إلغاء» بيوقف الكود.</p>
   </section>
   <p id="error" role="alert"></p>
   <section class="card scroll" id="list" hidden>
     <table>
-      <thead><tr><th>الكود</th><th>المشتري</th><th>الحالة</th><th>الدومين</th><th>تاريخ الإنشاء</th><th></th></tr></thead>
+      <thead><tr><th>الكود</th><th>العميل</th><th>النوع</th><th>الحالة</th><th>الدومين</th><th>ينتهي</th><th>تاريخ الإنشاء</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+  </section>
+  <section class="card scroll" id="requests" hidden>
+    <h2>طلبات التخصيص</h2>
+    <p class="muted" style="margin:0 0 8px">رابط الفورم لموقعك: <code id="form-link"></code></p>
+    <table>
+      <thead><tr><th>التاريخ</th><th>من</th><th>المطلوب</th><th>واتساب</th><th></th></tr></thead>
+      <tbody id="request-rows"></tbody>
+    </table>
+    <p class="muted" id="no-requests" hidden>ما في طلبات لسا.</p>
   </section>
 </main>
 <script>
@@ -62,7 +80,7 @@
     return res.json();
   }
   function show(signedIn) {
-    $('login').hidden = signedIn; $('create').hidden = !signedIn; $('list').hidden = !signedIn;
+    $('login').hidden = signedIn; $('create').hidden = !signedIn; $('list').hidden = !signedIn; $('requests').hidden = !signedIn;
   }
   function cell(row, text, tag) {
     const td = row.insertCell();
@@ -88,18 +106,39 @@
       const row = rows.insertRow();
       cell(row, c.code, 'code');
       cell(row, c.buyer);
-      const state = cell(row, c.revokedAt ? 'ملغي' : c.domain ? 'مفعّل' : 'لم يُستعمل', 'span');
-      state.className = 'tag ' + (c.revokedAt ? 'off' : c.domain ? 'on' : '');
+      const rent = c.kind === 'rent';
+      const ended = rent && c.expiresAt && Date.parse(c.expiresAt) < Date.now();
+      cell(row, rent ? 'إيجار ' + c.days + ' يوم' : 'بيع');
+      const state = cell(row, c.revokedAt ? 'ملغي' : ended ? 'انتهى' : c.domain ? 'مفعّل' : 'لم يُستعمل', 'span');
+      state.className = 'tag ' + (c.revokedAt || ended ? 'off' : c.domain ? 'on' : '');
       cell(row, c.domain || '—', 'code');
+      cell(row, c.expiresAt ? new Date(c.expiresAt).toLocaleDateString('ar') : '—');
       cell(row, new Date(c.createdAt).toLocaleDateString('ar'));
       const box = document.createElement('div'); box.className = 'actions'; row.insertCell().appendChild(box);
       action(box, 'نسخ', () => navigator.clipboard.writeText(c.code));
       if (c.domain) action(box, 'تفعيل من جديد', () => call('POST', '/admin/codes/' + c.code + '/reset'));
       action(box, c.revokedAt ? 'إعادة' : 'إلغاء', () => call('POST', '/admin/codes/' + c.code + (c.revokedAt ? '/restore' : '/revoke')));
     }
+    const list = await call('GET', '/admin/requests');
+    const body = $('request-rows');
+    body.replaceChildren();
+    $('no-requests').hidden = list.length > 0;
+    $('form-link').textContent = location.origin + '/customize';
+    for (const r of list.reverse()) {
+      const row = body.insertRow();
+      if (r.done) row.style.opacity = '0.55';
+      cell(row, new Date(r.createdAt).toLocaleDateString('ar'));
+      cell(row, [r.name, r.domain].filter(Boolean).join(' · ') || 'زائر الموقع');
+      cell(row, r.details).className = 'details';
+      const link = cell(row, r.whatsapp, 'a');
+      link.href = 'https://wa.me/' + r.whatsapp.replace(/^\+/, ''); link.target = '_blank'; link.rel = 'noopener'; link.dir = 'ltr';
+      const box = document.createElement('div'); box.className = 'actions'; row.insertCell().appendChild(box);
+      action(box, r.done ? 'إعادة فتح' : 'تم', () => call('POST', '/admin/requests/' + r.id + (r.done ? '/reopen' : '/done')));
+    }
   }
+  $('kind').onchange = () => { $('days').hidden = $('kind').value !== 'rent'; };
   $('login-form').onsubmit = (e) => { e.preventDefault(); key = $('key').value; sessionStorage.setItem('license-admin-key', key); load().catch(fail); };
-  $('create-form').onsubmit = (e) => { e.preventDefault(); call('POST', '/admin/codes', { buyer: $('buyer').value }).then(() => { $('buyer').value = ''; return load(); }).catch(fail); };
+  $('create-form').onsubmit = (e) => { e.preventDefault(); call('POST', '/admin/codes', { buyer: $('buyer').value, kind: $('kind').value, days: Number($('days').value) }).then(() => { $('buyer').value = ''; return load(); }).catch(fail); };
   if (key) load().catch(fail);
 </script>
 </body>

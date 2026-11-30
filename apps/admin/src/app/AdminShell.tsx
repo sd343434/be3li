@@ -7,7 +7,7 @@ import type { MessageKey } from '@be3li/shared';
 import { Be3liMark } from '@be3li/ui/web';
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { Icon, type IconName } from './icons';
-import { LicenseGate } from './LicenseGate';
+import { LicenseGate, useLicense } from './LicenseGate';
 
 const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/', label: 'dash.title', icon: 'grid' },
@@ -27,14 +27,34 @@ const NAV: { href: string; label: MessageKey; icon: IconName }[] = [
   { href: '/settings', label: 'admin.settings', icon: 'gear' },
 ];
 const COMPANY_NAV: typeof NAV = [{ href: '/company', label: 'company.title', icon: 'truck' }];
+/** Only in a sold or rented copy: its owner asks the seller for an addition. */
+const CUSTOMIZE: (typeof NAV)[number] = { href: '/customize', label: 'custom.title', icon: 'plus' };
 
 /**
  * Frame for every admin page: icon rail, top bar, and the page itself.
  * `aside` is the tall panel beside the top bar (the dashboard's tracker).
  * Signed-out visitors are sent to the login page.
  */
-export function AdminShell({ children, aside, bare = false }: { children: ReactNode; aside?: ReactNode; bare?: boolean }) {
+type ShellProps = { children: ReactNode; aside?: ReactNode; bare?: boolean };
+
+export function AdminShell(props: ShellProps) {
+  const { status } = useAuth();
+  const { t } = useI18n();
+  const router = useRouter();
+  useEffect(() => {
+    if (status === 'signedOut') router.replace('/login');
+  }, [status, router]);
+  if (status !== 'signedIn') return <p className="adm-loading muted">{t('common.loading')}</p>;
+  return (
+    <LicenseGate>
+      <Frame {...props} />
+    </LicenseGate>
+  );
+}
+
+function Frame({ children, aside, bare = false }: ShellProps) {
   const { status, signOut, user } = useAuth();
+  const license = useLicense();
   const { t, locale, setLocale } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
@@ -59,14 +79,13 @@ export function AdminShell({ children, aside, bare = false }: { children: ReactN
   }
 
   return (
-    <LicenseGate>
     <div className="adm">
       <aside className="adm-rail">
         <Link href="/" className="adm-round adm-logo" aria-label={t('brand.admin')}>
           <Be3liMark size={24} />
         </Link>
         <nav className="adm-rail-nav" aria-label={t('brand.admin')}>
-          {(dispatcher ? COMPANY_NAV : NAV).map((item) => (
+          {(dispatcher ? COMPANY_NAV : license.required ? [...NAV, CUSTOMIZE] : NAV).map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -119,6 +138,5 @@ export function AdminShell({ children, aside, bare = false }: { children: ReactN
         {bare ? children : <main className="adm-page stack">{children}</main>}
       </div>
     </div>
-    </LicenseGate>
   );
 }

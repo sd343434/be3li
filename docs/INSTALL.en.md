@@ -83,6 +83,11 @@ platform to that domain: the site, the panel and the API must be on it or under 
 nothing but sign-in. The server needs outbound HTTPS access for this step and for a daily licence check.
 Development on `localhost` needs no code. To move to another domain, ask the seller to release your code.
 
+If you rent the platform, each code pays for one month. The panel reminds you in the last days of the month;
+after the month ends you have 3 days of grace with a warning at the top of the panel, then the platform stops
+(your data is kept) until you activate the next month's code. To ask for a feature or a change, use
+**Customisation request** in the panel: describe what you want and leave a WhatsApp number.
+
 **6. Connect your services.** In the admin panel open **Integrations** (الربط والخدمات) and connect:
 
 - **SMS provider** — any provider with an HTTP send URL. Until this is connected, only the admin numbers can sign in.

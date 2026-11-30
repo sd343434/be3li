@@ -680,3 +680,18 @@ html {
   height: auto;
   border-style: dashed;
 }
+
+/* A rented copy's reminder to renew, above the panel. */
+.license-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  border-radius: 0;
+  font-weight: 600;
+}
+.license-banner .btn {
+  min-height: 40px;
+  background: #fff;
+}

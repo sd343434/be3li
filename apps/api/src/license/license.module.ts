@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Global, Headers, HttpCode, Module, Post } from '@nestjs/common';
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { LicenseFree, Public, Roles } from '../auth/decorators';
 import { LICENSE_ISSUER, LICENSE_ISSUER_DEFAULT } from './issuer';
 import { LicenseService } from './license.service';
@@ -13,6 +14,19 @@ class ActivateDto {
   @IsString()
   @MaxLength(253)
   domain!: string;
+}
+
+class CustomizationDto {
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @MinLength(10)
+  @MaxLength(4000)
+  details!: string;
+
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.replace(/[\s()-]/g, '') : value))
+  @Matches(/^\+?[0-9]{8,15}$/)
+  whatsapp!: string;
 }
 
 @LicenseFree()
@@ -32,6 +46,14 @@ export class LicenseController {
   @HttpCode(200)
   activate(@Body() dto: ActivateDto, @Headers('origin') origin?: string) {
     return this.license.activate(dto.code, dto.domain, origin);
+  }
+
+  /** A sold or rented copy's admin asks the seller for an addition. */
+  @Roles('admin')
+  @Post('admin/license/customization')
+  @HttpCode(204)
+  async customization(@Body() dto: CustomizationDto) {
+    await this.license.requestCustomization(dto.details, dto.whatsapp);
   }
 }
 

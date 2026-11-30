@@ -23,7 +23,7 @@ const SITE = 'https://shop.example';
 /** The real licence server (license-server/server.mjs) on a throwaway data folder. */
 async function startIssuer(): Promise<ChildProcess> {
   const child = spawn(process.execPath, [join(__dirname, '../../../license-server/server.mjs')], {
-    env: { ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, PUBLIC_URL: ISSUER_URL, DATA_DIR: mkdtempSync(join(tmpdir(), 'be3li-license-')) },
+    env: { ...process.env, PORT: String(PORT), ADMIN_KEY: KEY, PUBLIC_URL: ISSUER_URL, RATE_LIMIT: '1000', DATA_DIR: mkdtempSync(join(tmpdir(), 'be3li-license-')) },
     stdio: 'ignore',
   });
   for (let i = 0; i < 50; i++) {
@@ -34,7 +34,8 @@ async function startIssuer(): Promise<ChildProcess> {
 }
 const issuer = async (path: string, body?: unknown) =>
   (await fetch(`${ISSUER_URL}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })).json();
-const newCode = async (buyer: string): Promise<string> => (await issuer('/admin/codes', { buyer })).code;
+const newCode = async (buyer: string, rent?: { days: number }): Promise<string> => (await issuer('/admin/codes', { buyer, ...(rent ? { kind: 'rent', days: rent.days } : {}) })).code;
+const DAY = 24 * 3600 * 1000;
 
 describe('A sold copy and its activation code', () => {
   let server: ChildProcess;
@@ -71,10 +72,11 @@ describe('A sold copy and its activation code', () => {
     await prisma.$executeRawUnsafe('TRUNCATE users, otp_codes, sessions, settings CASCADE');
     app.get(LicenseService).forget();
     sms.sent = [];
+    jest.restoreAllMocks();
   });
 
   it('answers nothing but sign-in and activation until it is activated', async () => {
-    expect((await http().get('/license').set('Origin', SITE).expect(200)).body).toEqual({ required: true, active: false, domain: null });
+    expect((await http().get('/license').set('Origin', SITE).expect(200)).body).toEqual({ required: true, active: false, domain: null, kind: null, expiresAt: null, stopsAt: null });
     // Public pages, from the site and from the apps alike.
     expect((await http().get('/categories').set('Origin', SITE)).body.code).toBe('license_required');
     expect((await http().get('/settings')).body.code).toBe('license_required');
@@ -99,7 +101,7 @@ describe('A sold copy and its activation code', () => {
     // Only an admin.
     await http().post('/admin/license').set('Origin', PANEL).send({ code, domain: 'shop.example' }).expect(401);
 
-    expect((await activate(token, code.toLowerCase(), 'shop.example').expect(200)).body).toEqual({ required: true, active: true, domain: 'shop.example' });
+    expect((await activate(token, code.toLowerCase(), 'shop.example').expect(200)).body).toEqual({ required: true, active: true, domain: 'shop.example', kind: 'sale', expiresAt: null, stopsAt: null });
     await http().get('/categories').set('Origin', SITE).expect(200);
     await http().get('/admin/users').set({ Authorization: `Bearer ${token}`, Origin: PANEL }).expect(200);
     await http().get('/categories').expect(200); // the apps and the site's own server send no Origin
@@ -154,6 +156,72 @@ describe('A sold copy and its activation code', () => {
     await prisma.setting.create({ data: { key: 'license', value: { token: `${forged}.${signature}`, checkedAt: new Date().toISOString() } } });
     app.get(LicenseService).forget();
     expect((await http().get('/categories').set('Origin', 'https://copy.example')).body.code).toBe('license_required');
+  });
+
+  it('runs a rented copy for the month its code paid, warns through the grace, then stops until the next code', async () => {
+    let token = await adminToken();
+    const started = Date.now();
+    const first = await newCode('Renter', { days: 30 });
+    const status = (await activate(token, first, 'shop.example').expect(200)).body;
+    expect(status).toMatchObject({ active: true, kind: 'rent', domain: 'shop.example' });
+    expect(Date.parse(status.expiresAt) - started).toBeGreaterThan(30 * DAY - 60_000);
+    expect(Date.parse(status.expiresAt) - started).toBeLessThan(30 * DAY + 60_000);
+    // Three days of grace after the paid days.
+    expect(Date.parse(status.stopsAt) - Date.parse(status.expiresAt)).toBe(3 * DAY);
+
+    const at = (days: number) => jest.spyOn(Date, 'now').mockReturnValue(started + days * DAY);
+    // Day 32: the month is over, the copy still answers (the panel shows the warning from these dates).
+    at(32);
+    await http().get('/categories').set('Origin', SITE).expect(200);
+    expect((await http().get('/license').set('Origin', PANEL)).body.active).toBe(true);
+    // Day 34: past the grace. Everything stops, for the apps too, but the admin can still sign in and renew.
+    at(34);
+    expect((await http().get('/categories').set('Origin', SITE)).body.code).toBe('license_required');
+    expect((await http().get('/categories')).body.code).toBe('license_required');
+    expect((await http().get('/license').set('Origin', PANEL)).body).toMatchObject({ active: false, kind: 'rent', domain: 'shop.example' });
+    // The old month's code does not open it again.
+    await prisma.otpCode.deleteMany();
+    token = await adminToken();
+    expect((await activate(token, first, 'shop.example')).body.code).toBe('license_expired');
+
+    // The next month's code: paid while the first month was still running at the seller, so it continues from that month's end.
+    const second = await newCode('Renter', { days: 30 });
+    const renewed = (await activate(token, second, 'shop.example').expect(200)).body;
+    expect(renewed.active).toBe(true);
+    expect(Date.parse(renewed.expiresAt) - Date.parse(status.expiresAt)).toBe(30 * DAY);
+    await http().get('/categories').set('Origin', SITE).expect(200);
+    // A month's code is spent like any other: not on a second domain.
+    expect((await fetch(`${ISSUER_URL}/activate`, { method: 'POST', body: JSON.stringify({ code: second, domain: 'copy.example' }) })).status).toBe(409);
+  });
+
+  it('passes the admin\'s customisation request to the seller, with the licence that sent it', async () => {
+    const token = await adminToken();
+    const auth = { Authorization: `Bearer ${token}`, Origin: PANEL };
+    const ask = { details: 'بدنا نضيف دفع بالتقسيط على صفحة المنتج', whatsapp: '+962 79 000 0001' };
+    // Only an activated copy has somebody to ask.
+    expect((await http().post('/admin/license/customization').set(auth).send(ask)).body.code).toBe('license_required');
+    const code = await newCode('Shop owner');
+    await activate(token, code, 'shop.example').expect(200);
+
+    expect((await http().post('/admin/license/customization').set(auth).send({ ...ask, details: 'قصير' })).body.code).toBe('validation_failed');
+    expect((await http().post('/admin/license/customization').set(auth).send({ ...ask, whatsapp: 'call me' })).body.code).toBe('validation_failed');
+    await http().post('/admin/license/customization').set('Origin', PANEL).send(ask).expect(401);
+    await http().post('/admin/license/customization').set(auth).send(ask).expect(204);
+
+    // The public form on the seller's site, and a bot that fills the hidden field.
+    const form = (body: object) => fetch(`${ISSUER_URL}/requests`, { method: 'POST', body: JSON.stringify(body) });
+    expect((await form({ name: 'زائر', whatsapp: '0790000002', details: 'بدي منصة مثلها لبيع السيارات' })).status).toBe(201);
+    expect((await form({ whatsapp: '0790000003', details: 'spam spam spam spam', website: 'http://spam.example' })).status).toBe(201);
+    expect((await form({ whatsapp: 'x', details: 'بدي منصة مثلها لبيع السيارات' })).status).toBe(400);
+    expect((await form({ whatsapp: '0790000002', details: 'بدي منصة', license: 'forged.licence' })).status).toBe(400);
+
+    expect((await fetch(`${ISSUER_URL}/admin/requests`)).status).toBe(401);
+    const list = await (await fetch(`${ISSUER_URL}/admin/requests`, { headers: { Authorization: `Bearer ${KEY}` } })).json();
+    expect(list.map((r: { source: string; name: string; whatsapp: string; domain: string | null; code: string | null }) => [r.source, r.name, r.whatsapp, r.domain, r.code])).toEqual([
+      ['panel', 'Shop owner', '+962790000001', 'shop.example', code],
+      ['site', 'زائر', '0790000002', null, null],
+    ]);
+    expect((await issuer(`/admin/requests/${list[0].id}/done`)).done).toBe(true);
   });
 
   it('keeps the code list to the seller', async () => {

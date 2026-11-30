@@ -479,6 +479,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     admin: {
       activateLicense: (code: string, domain: string) => post<LicenseStatus>('/admin/license', { code, domain }),
+      requestCustomization: (details: string, whatsapp: string) => post<void>('/admin/license/customization', { details, whatsapp }),
       integrations: () => authed<IntegrationsView>('/admin/integrations'),
       saveIntegration: (kind: IntegrationKind, input: SmsIntegrationInput | PushIntegrationInput | StorageIntegrationInput) => post<IntegrationsView>(`/admin/integrations/${kind}`, input),
       testIntegration: (kind: IntegrationKind, body: { phone?: string } = {}) => post<IntegrationTestResult>(`/admin/integrations/${kind}/test`, body),
