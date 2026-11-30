@@ -1,4 +1,5 @@
 # ما بينزلوا بملف البيع (scripts/package.sh بيستعمل git archive).
 /license-server export-ignore
 /scripts/package.sh export-ignore
+/apps/api/test/license.e2e-spec.ts export-ignore
 /.gitattributes export-ignore
