@@ -110,8 +110,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.address.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } });
   }
 
-  createAddress(user: User, input: AddressInput) {
-    const phone = normalizePhone(input.phone, this.env.defaultPhoneRegion);
+  async createAddress(user: User, input: AddressInput) {
+    await this.settings.assertRegion(input.governorate);
+    const phone = normalizePhone(input.phone, await this.settings.phoneRegion());
     if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
     return this.prisma.address.create({ data: { ...input, phone, userId: user.id } });
   }

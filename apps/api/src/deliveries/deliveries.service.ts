@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { SettingsService } from '../settings/settings.service';
 import { Prisma, type CourierProfile, type Delivery, type DeliveryCompany, type Order, type OrderItem, type User } from '@prisma/client';
 import type {
   AdminCourier,
@@ -98,6 +99,7 @@ export class DeliveriesService {
     private readonly orders: OrdersService,
     private readonly dispatch: DispatchService,
     @Inject(ENV) private readonly env: Env,
+    private readonly settings: SettingsService,
   ) {}
 
   private async profile(courier: User): Promise<CourierProfile> {
@@ -307,7 +309,7 @@ export class DeliveriesService {
 
   /** Courier accounts are opened by the admin team only, after checking the ID and the vehicle licence. */
   async createCourier(admin: User, input: CourierInput, company?: { id: string; name: string }): Promise<AdminCourier> {
-    const phone = normalizePhone(input.phone, this.env.defaultPhoneRegion);
+    const phone = normalizePhone(input.phone, await this.settings.phoneRegion());
     if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
     if (input.idDocumentId === input.licenseDocumentId) throw new ApiError(400, 'upload_invalid', 'The two documents must be different files');
     const documents = await this.prisma.upload.count({ where: { id: { in: [input.idDocumentId, input.licenseDocumentId] }, ownerId: admin.id, purpose: 'seller_document' } });

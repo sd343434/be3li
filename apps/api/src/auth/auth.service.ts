@@ -7,6 +7,7 @@ import { ApiError } from '../common/api-error';
 import { normalizePhone, toAsciiDigits } from '../common/phone';
 import { ENV, type Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { toUserDto } from '../users/user.dto';
 import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_DAYS } from './auth.constants';
 import { OtpService } from './otp.service';
@@ -33,17 +34,18 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
     private readonly jwt: JwtService,
+    private readonly settings: SettingsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  parsePhone(input: string): string {
-    const phone = normalizePhone(input, this.env.defaultPhoneRegion);
+  async parsePhone(input: string): Promise<string> {
+    const phone = normalizePhone(input, await this.settings.phoneRegion());
     if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
     return phone;
   }
 
-  requestOtp(rawPhone: string) {
-    return this.otp.request(this.parsePhone(rawPhone));
+  async requestOtp(rawPhone: string) {
+    return this.otp.request(await this.parsePhone(rawPhone));
   }
 
   /**
@@ -76,7 +78,7 @@ export class AuthService {
     app: ClientApp;
     locale?: Locale;
   }): Promise<AuthResult> {
-    const phone = this.parsePhone(input.phone);
+    const phone = await this.parsePhone(input.phone);
     await this.otp.verify(phone, toAsciiDigits(input.code));
 
     const user = await this.resolveUser(phone, input.app, input.locale);

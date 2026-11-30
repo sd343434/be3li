@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { SettingsService } from '../settings/settings.service';
 import { Prisma, type DeliveryCompany, type User } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AdminCourier, CourierInput, DriverKind, DeliveryCompanyDto, DeliveryCompanyInput, DeliveryStatus, DeliveryTask, PartnerDelivery, PartnerStatus } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
-import { GOVERNORATE_IDS } from '../common/governorates';
 import { normalizePhone } from '../common/phone';
 import { ENV, type Env } from '../config/env';
 import { OrdersService } from '../orders/orders.service';
@@ -32,6 +32,7 @@ export class CompaniesService {
     private readonly orders: OrdersService,
     private readonly notifications: NotificationsService,
     @Inject(ENV) private readonly env: Env,
+    private readonly settings: SettingsService,
   ) {}
 
   // ---------- the admin team ----------
@@ -69,12 +70,13 @@ export class CompaniesService {
     };
   }
 
-  private check(input: Partial<DeliveryCompanyInput>) {
+  private async check(input: Partial<DeliveryCompanyInput>) {
     const name = (input.name ?? '').trim();
     if (name.length < 2) throw invalid('The company needs a name');
     if (input.mode !== 'app' && input.mode !== 'api') throw invalid('Choose how the company works');
     const governorates = [...new Set(input.governorates ?? [])];
-    if (governorates.some((g) => !GOVERNORATE_IDS.includes(g))) throw invalid('Unknown governorate');
+    const known = (await this.settings.all()).regions.map((r) => r.id);
+    if (governorates.some((g) => !known.includes(g))) throw invalid('Unknown governorate');
     let webhookUrl: string | null = null;
     if (input.webhookUrl?.trim()) {
       try {
@@ -96,9 +98,9 @@ export class CompaniesService {
 
   /** Opens the company and the account of its dispatcher. A company on its own system also gets an API key, shown once. */
   async create(input: DeliveryCompanyInput): Promise<DeliveryCompanyDto & { apiKey?: string }> {
-    const data = this.check(input);
-    const contactPhone = normalizePhone(input.contactPhone ?? '', this.env.defaultPhoneRegion);
-    const dispatcherPhone = normalizePhone(input.dispatcherPhone ?? '', this.env.defaultPhoneRegion);
+    const data = await this.check(input);
+    const contactPhone = normalizePhone(input.contactPhone ?? '', await this.settings.phoneRegion());
+    const dispatcherPhone = normalizePhone(input.dispatcherPhone ?? '', await this.settings.phoneRegion());
     if (!contactPhone || !dispatcherPhone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
     if (await this.prisma.user.findUnique({ where: { phone: dispatcherPhone } })) throw new ApiError(409, 'company_invalid', 'The dispatcher phone already has an account');
     const apiKey = data.mode === 'api' ? `be3li_${randomBytes(24).toString('hex')}` : undefined;
@@ -119,11 +121,11 @@ export class CompaniesService {
     if (!current) throw notFound();
     // Only what was actually sent replaces what is stored.
     const sent = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
-    const data = this.check({ name: current.name, governorates: current.governorates, autoAssign: current.autoAssign, autoSameDay: current.autoSameDay, webhookUrl: current.webhookUrl ?? undefined, ...sent, mode: current.mode as 'app' | 'api' });
+    const data = await this.check({ name: current.name, governorates: current.governorates, autoAssign: current.autoAssign, autoSameDay: current.autoSameDay, webhookUrl: current.webhookUrl ?? undefined, ...sent, mode: current.mode as 'app' | 'api' });
     // How a company works is fixed when it is opened.
     let contactPhone = current.contactPhone;
     if (input.contactPhone !== undefined) {
-      const phone = normalizePhone(input.contactPhone, this.env.defaultPhoneRegion);
+      const phone = normalizePhone(input.contactPhone, await this.settings.phoneRegion());
       if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
       contactPhone = phone;
     }
@@ -137,7 +139,7 @@ export class CompaniesService {
   async addDispatcher(id: string, input: { phone: string; name?: string }): Promise<DeliveryCompanyDto> {
     const company = await this.prisma.deliveryCompany.findUnique({ where: { id } });
     if (!company) throw notFound();
-    const phone = normalizePhone(input.phone ?? '', this.env.defaultPhoneRegion);
+    const phone = normalizePhone(input.phone ?? '', await this.settings.phoneRegion());
     if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
     const name = input.name?.trim() || company.name;
     const existing = await this.prisma.user.findUnique({ where: { phone } });

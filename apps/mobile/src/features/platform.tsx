@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth, useI18n } from '@be3li/mobile-kit';
-import { formatPrice, type CategoryNode, type OrderItemInput } from '@be3li/shared';
+import { formatPrice, GOVERNORATES, type CategoryNode, type OrderItemInput, type Region } from '@be3li/shared';
 
 interface PlatformValue {
   categories: CategoryNode[];
+  /** The regions of the country the platform works in. */
+  regions: Region[];
   /** Formats a price with the platform currency (plain number until one is set). */
   price(value: string | number): string;
   isFavorite(listingId: string): boolean;
@@ -37,6 +39,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const { locale, t } = useI18n();
   const [categories, setCategories] = useState<CategoryNode[]>([]);
   const [currency, setCurrency] = useState<string | null>(null);
+  const [regions, setRegions] = useState<Region[]>(() => GOVERNORATES.map((g) => ({ ...g })));
   const [depositPercent, setDepositPercent] = useState(10);
   const [feeMode, setFeeMode] = useState<'distance' | 'fixed'>('distance');
   const [sameDayExtraFee, setSameDayExtraFee] = useState(0);
@@ -53,6 +56,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       .settings()
       .then((s) => {
         setCurrency(s.currency);
+        if (s.regions?.length) setRegions(s.regions);
         setDepositPercent(s.depositPercent);
         setFeeMode(s.deliveryFeeMode);
         setSameDayExtraFee(s.sameDayExtraFee);
@@ -105,6 +109,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PlatformValue>(
     () => ({
       categories,
+      regions,
       price: (v) => formatPrice(v, currency, locale),
       isFavorite: (id) => favorites.has(id),
       toggleFavorite,
@@ -119,7 +124,7 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
       checkoutItems,
       setCheckoutItems,
     }),
-    [categories, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, sameDayExtraFee, sameDayEnabled, pay, feeMode, t, cartCount, refreshCart, checkoutItems],
+    [categories, regions, currency, locale, favorites, toggleFavorite, favoritesVersion, depositPercent, sameDayExtraFee, sameDayEnabled, pay, feeMode, t, cartCount, refreshCart, checkoutItems],
   );
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }

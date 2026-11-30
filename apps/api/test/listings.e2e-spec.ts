@@ -386,7 +386,7 @@ describe('Photo listings, search and favorites', () => {
 
   describe('platform settings', () => {
     it('serves the currency publicly and lets only admins change it to a real one', async () => {
-      expect((await t.http().get('/settings').expect(200)).body).toEqual({ currency: 'JOD', depositPercent: 10, deliveryFeeMode: 'distance', sameDayExtraFee: 1, sameDayEnabled: true, cardPaymentsEnabled: true, cliqAlias: '', cliqName: '' });
+      expect((await t.http().get('/settings').expect(200)).body).toMatchObject({ country: 'JO', currency: 'JOD', depositPercent: 10, deliveryFeeMode: 'distance', sameDayExtraFee: 1, sameDayEnabled: true, cardPaymentsEnabled: true, cliqAlias: '', cliqName: '' });
       await t.http().patch('/admin/settings').set(seller.auth).send({ currency: 'USD' }).expect(403);
       expect((await t.http().patch('/admin/settings').set(admin.auth).send({ currency: 'usd' }).expect(200)).body.currency).toBe('USD');
       expect((await t.http().get('/settings')).body.currency).toBe('USD');

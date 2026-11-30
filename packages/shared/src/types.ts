@@ -406,8 +406,19 @@ export interface AdminListing extends ListingCard {
   seller: { id: string; businessName: string; phone: string };
 }
 
+/** One part of the country the platform works in (a governorate, emirate, state …). */
+export interface Region {
+  id: string;
+  ar: string;
+  en: string;
+}
+
 /** Platform settings the apps need to render (set by the admin team). */
 export interface PublicSettings {
+  /** ISO 3166 code of the country the platform works in: local phone numbers are read as this country's. */
+  country: string;
+  /** The country's regions, for addresses, pickup places and delivery companies. Same-day delivery runs within one region. */
+  regions: Region[];
   /** ISO 4217 code, e.g. "JOD". */
   currency: string;
   /** Deposit paid online to confirm an order, as a percentage of the item price. */
@@ -660,7 +671,7 @@ export interface OrderDelivery {
   location: { lat: number; lng: number; at: string } | null;
 }
 
-/** Jordan's twelve governorates. Same-day delivery runs within one governorate. */
+/** Jordan's twelve governorates: the regions of a platform that has not chosen its country yet. */
 export const GOVERNORATES = [
   { id: 'amman', ar: 'عمّان', en: 'Amman' },
   { id: 'irbid', ar: 'إربد', en: 'Irbid' },

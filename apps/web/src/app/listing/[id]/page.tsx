@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import type { Listing } from '@be3li/shared';
+import type { Listing, PublicSettings } from '@be3li/shared';
 import { apiGet, mediaUrl, SITE_URL } from '../../../lib/server-api';
 import { SiteFooter, SiteHeader } from '../../SiteHeader';
 import { ListingView } from './ListingView';
@@ -30,6 +30,7 @@ export default async function ListingPage({ params }: Props) {
   // A listing the public cannot see may still be its owner's: the browser tries again with the session.
   if (listing?.auction) redirect(`/auction/${listing.auction.id}`);
   if (!listing && !UUID.test(id)) notFound();
+  const currency = listing ? ((await apiGet<PublicSettings>('/settings', 300))?.currency ?? null) : null;
   const jsonLd = listing
     ? {
         '@context': 'https://schema.org',
@@ -37,7 +38,7 @@ export default async function ListingPage({ params }: Props) {
         name: listing.title,
         description: listing.description,
         image: listing.imageIds.map(mediaUrl),
-        offers: { '@type': 'Offer', price: listing.price, priceCurrency: 'JOD', availability: listing.quantity > 0 ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut', url: `${SITE_URL}/listing/${listing.id}` },
+        offers: { '@type': 'Offer', price: listing.price, ...(currency ? { priceCurrency: currency } : {}), availability: listing.quantity > 0 ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut', url: `${SITE_URL}/listing/${listing.id}` },
       }
     : null;
   return (

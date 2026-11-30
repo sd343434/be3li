@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiClientError, errorKey, formatPrice, GOVERNORATES, marketKey, type Address, type Banner, type ListingCard, type MessageKey, type PaymentMethod } from '@be3li/shared';
-import { useAuth, useI18n } from '@be3li/web-kit';
+import { ApiClientError, errorKey, formatPrice, marketKey, type Address, type Banner, type ListingCard, type MessageKey, type PaymentMethod } from '@be3li/shared';
+import { useAuth, useI18n, useRegions } from '@be3li/web-kit';
 
 interface ShopValue {
   price(value: string | number): string;
@@ -142,6 +142,7 @@ export function PayMethod({ value, onChange, amount }: { value: PaymentMethod; o
 
 /** Pick a saved delivery address or add one, placed on the map by the browser's location. */
 export function AddressPicker({ value, onChange }: { value: string | null; onChange(id: string | null): void }) {
+  const regions = useRegions();
   const { t, locale } = useI18n();
   const { api, user } = useAuth();
   const [addresses, setAddresses] = useState<Address[] | null>(null);
@@ -220,7 +221,7 @@ export function AddressPicker({ value, onChange }: { value: string | null; onCha
             <label htmlFor="a-gov">{t('address.governorate')}</label>
             <select id="a-gov" className="input" value={form.governorate} onChange={set('governorate')}>
               <option value="" />
-              {GOVERNORATES.map((g) => <option key={g.id} value={g.id}>{locale === 'ar' ? g.ar : g.en}</option>)}
+              {regions.map((g) => <option key={g.id} value={g.id}>{locale === 'ar' ? g.ar : g.en}</option>)}
             </select>
           </div>
           <div className="field"><label htmlFor="a-city">{t('listing.city')}</label><input id="a-city" className="input" value={form.city} onChange={set('city')} maxLength={60} /></div>

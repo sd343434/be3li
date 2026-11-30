@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GOVERNORATE_IDS as SHARED_GOVERNORATES, UPLOAD_MAX_BYTES as SHARED_LIMIT, VIDEO_MAX_BYTES as SHARED_VIDEO_BYTES, VIDEO_MAX_SECONDS as SHARED_VIDEO_SECONDS } from '@be3li/shared';
-import { GOVERNORATE_IDS } from './common/governorates';
+import { GOVERNORATES as SHARED_GOVERNORATES, UPLOAD_MAX_BYTES as SHARED_LIMIT, VIDEO_MAX_BYTES as SHARED_VIDEO_BYTES, VIDEO_MAX_SECONDS as SHARED_VIDEO_SECONDS } from '@be3li/shared';
+import { DEFAULT_REGIONS } from './common/governorates';
 import { UPLOAD_MAX_BYTES, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS } from './uploads/sniff';
 
 function sources(dir: string): string[] {
@@ -27,6 +27,6 @@ describe('@be3li/shared in the API', () => {
   });
 
   it('agrees with the apps on the list of governorates', () => {
-    expect(GOVERNORATE_IDS).toEqual([...SHARED_GOVERNORATES]);
+    expect(DEFAULT_REGIONS).toEqual(SHARED_GOVERNORATES.map((g) => ({ ...g })));
   });
 });

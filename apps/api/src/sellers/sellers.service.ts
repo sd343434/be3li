@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { SettingsService } from '../settings/settings.service';
 import { Prisma, type SellerApplication as DbApplication, type Upload, type User } from '@prisma/client';
 import type {
   AdminSellerApplication,
@@ -22,6 +23,7 @@ export class SellersService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
     @Inject(ENV) private readonly env: Env,
+    private readonly settings: SettingsService,
   ) {}
 
   private async toDto(app: DbApplication): Promise<SellerApplication> {
@@ -74,7 +76,8 @@ export class SellersService {
       throw new ApiError(409, 'application_not_allowed', 'You cannot apply in your current state');
     }
 
-    const contactPhone = normalizePhone(input.contactPhone, this.env.defaultPhoneRegion);
+    await this.settings.assertRegion(input.governorate);
+    const contactPhone = normalizePhone(input.contactPhone, await this.settings.phoneRegion());
     if (!contactPhone) throw new ApiError(400, 'phone_invalid', 'Invalid contact phone number');
 
     // Documents must be files this user uploaded, and two different files.

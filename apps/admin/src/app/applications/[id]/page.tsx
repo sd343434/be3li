@@ -6,12 +6,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ApiClientError,
   errorKey,
-  GOVERNORATES,
   type AdminSellerApplication,
   type MessageKey,
   type UploadRef,
 } from '@be3li/shared';
-import { useAuth, useI18n } from '@be3li/web-kit';
+import { useAuth, useI18n, useRegions } from '@be3li/web-kit';
 import { AdminShell } from '../../AdminShell';
 
 /** Shows a private document. It is fetched with the admin's session, never by a public link. */
@@ -69,6 +68,7 @@ export default function ApplicationPage() {
   const { id } = useParams<{ id: string }>();
   const { status, api } = useAuth();
   const { t, locale } = useI18n();
+  const regions = useRegions();
   const [app, setApp] = useState<AdminSellerApplication | null>(null);
   const [error, setError] = useState<MessageKey | null>(null);
   const [rejecting, setRejecting] = useState(false);
@@ -135,7 +135,7 @@ export default function ApplicationPage() {
                 <div className="kv"><dt>{t('account.phone')}</dt><dd className="ltr">{app.user.phone}</dd></div>
                 <div className="kv"><dt>{t('seller.contactPhone')}</dt><dd className="ltr">{app.contactPhone}</dd></div>
                 <div className="kv"><dt>{t('seller.activityType')}</dt><dd>{app.activityType}</dd></div>
-                <div className="kv"><dt>{t('address.governorate')}</dt><dd>{GOVERNORATES.find((g) => g.id === app.governorate)?.[locale === 'ar' ? 'ar' : 'en'] ?? '—'}</dd></div>
+                <div className="kv"><dt>{t('address.governorate')}</dt><dd>{regions.find((g) => g.id === app.governorate)?.[locale === 'ar' ? 'ar' : 'en'] ?? app.governorate ?? '—'}</dd></div>
                 <div className="kv"><dt>{t('seller.city')}</dt><dd>{app.city}</dd></div>
                 <div className="kv"><dt>{t('seller.address')}</dt><dd>{app.address}</dd></div>
                 <div className="kv"><dt>{t('admin.submitted')}</dt><dd>{date.format(new Date(app.createdAt))}</dd></div>

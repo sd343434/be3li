@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  GOVERNORATES,
+  type Region,
   ApiClientError,
   createApiClient,
   createTranslator,
@@ -185,4 +187,21 @@ export function LanguageToggle() {
       {next === 'en' ? 'English' : 'العربية'}
     </button>
   );
+}
+
+/** The regions of the country this platform works in (Jordan's governorates until the settings arrive). */
+export function useRegions(): Region[] {
+  const { api } = useAuth();
+  const [regions, setRegions] = useState<Region[]>(() => GOVERNORATES.map((g) => ({ ...g })));
+  useEffect(() => {
+    let alive = true;
+    api
+      .settings()
+      .then((s) => alive && s.regions?.length && setRegions(s.regions))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  return regions;
 }

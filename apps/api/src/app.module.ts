@@ -32,8 +32,7 @@ import { MockPaymentProvider, PAYMENT_PROVIDER } from './payments/payment.provid
 import { PrismaModule } from './prisma/prisma.module';
 import { AdminSellersController, SellerController } from './sellers/sellers.controller';
 import { SellersService } from './sellers/sellers.service';
-import { SettingsController } from './settings/settings.controller';
-import { SettingsService } from './settings/settings.service';
+import { SettingsModule } from './settings/settings.module';
 import { SmsModule } from './sms/sms.module';
 import { StorageModule } from './storage/storage.module';
 import { UploadsController } from './uploads/uploads.controller';
@@ -44,7 +43,7 @@ import { SubscriptionsService } from './subscriptions/subscriptions.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
-  imports: [AppConfigModule, PrismaModule, LicenseModule, IntegrationsModule, SmsModule, StorageModule, NotificationsModule, AuthModule],
+  imports: [AppConfigModule, PrismaModule, SettingsModule, LicenseModule, IntegrationsModule, SmsModule, StorageModule, NotificationsModule, AuthModule],
   controllers: [
     HealthController,
     UsersController,
@@ -56,7 +55,6 @@ import { UsersController } from './users/users.controller';
     CategoriesController,
     AdminCategoriesController,
     ListingsController,
-    SettingsController,
     OrdersController,
     CourierController,
     DeliveriesController,
@@ -71,7 +69,6 @@ import { UsersController } from './users/users.controller';
     SellersService,
     CategoriesService,
     ListingsService,
-    SettingsService,
     WalletService,
     OrdersService,
     DispatchService,

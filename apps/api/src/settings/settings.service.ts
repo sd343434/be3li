@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
-import type { AdminSettings, PublicSettings } from '@be3li/shared';
+import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { isSupportedCountry, type CountryCode } from 'libphonenumber-js';
+import type { AdminSettings, PublicSettings, Region } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
 import { normalizeArabic } from '../common/arabic';
+import { DEFAULT_REGIONS } from '../common/governorates';
+import { ENV, type Env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -15,6 +19,8 @@ export const DEFAULT_BANNED_WORDS = [
 
 /** Values used until the admin team sets their own. */
 export const DEFAULT_SETTINGS: AdminSettings = {
+  country: 'JO',
+  regions: DEFAULT_REGIONS,
   currency: 'JOD',
   depositPercent: 10,
   commissionPercent: 0,
@@ -39,6 +45,8 @@ export const DEFAULT_SETTINGS: AdminSettings = {
 };
 
 const KEYS: Record<keyof AdminSettings, string> = {
+  country: 'country',
+  regions: 'regions',
   currency: 'currency',
   depositPercent: 'deposit_percent',
   commissionPercent: 'commission_percent',
@@ -62,14 +70,27 @@ const KEYS: Record<keyof AdminSettings, string> = {
   auctionBuyerPercentHigh: 'auction_buyer_percent_high',
 };
 
-type NumericSetting = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled' | 'cliqAlias' | 'cliqName'>;
+type NumericSetting = Exclude<keyof AdminSettings, 'country' | 'regions' | 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled' | 'cliqAlias' | 'cliqName'>;
 
 const invalid = (message: string) => new ApiError(400, 'settings_invalid', message);
 
 /** Platform settings stored in the database, so they change without a deploy. */
 @Injectable()
 export class SettingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  /** Local phone numbers (written without a country code) are read as this country's. */
+  async phoneRegion(): Promise<CountryCode> {
+    return (await this.all()).country as CountryCode;
+  }
+
+  /** Throws unless `id` is one of the platform's regions. */
+  async assertRegion(id: string): Promise<void> {
+    if (!(await this.all()).regions.some((r) => r.id === id)) throw new ApiError(400, 'validation_failed', 'Unknown region');
+  }
 
   async all(): Promise<AdminSettings> {
     const rows = await this.prisma.setting.findMany({ where: { key: { in: Object.values(KEYS) } } });
@@ -79,7 +100,12 @@ export class SettingsService {
       return typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_SETTINGS[name];
     };
     const currency = stored.get(KEYS.currency);
+    const country = stored.get(KEYS.country);
+    const regions = stored.get(KEYS.regions);
     return {
+      // Until the admin chooses a country, the one the server was installed for.
+      country: typeof country === 'string' ? country : (this.env.defaultPhoneRegion ?? DEFAULT_SETTINGS.country),
+      regions: Array.isArray(regions) && regions.length > 0 ? (regions as unknown as Region[]) : DEFAULT_SETTINGS.regions,
       currency: typeof currency === 'string' ? currency : DEFAULT_SETTINGS.currency,
       depositPercent: number('depositPercent'),
       commissionPercent: number('commissionPercent'),
@@ -117,12 +143,26 @@ export class SettingsService {
   }
 
   async publicSettings(): Promise<PublicSettings> {
-    const { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled, cardPaymentsEnabled, cliqAlias, cliqName } = await this.all();
-    return { currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled, cardPaymentsEnabled, cliqAlias, cliqName };
+    const { country, regions, currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled, cardPaymentsEnabled, cliqAlias, cliqName } = await this.all();
+    return { country, regions, currency, depositPercent, deliveryFeeMode, sameDayExtraFee, sameDayEnabled, cardPaymentsEnabled, cliqAlias, cliqName };
   }
 
   async update(input: Partial<AdminSettings>): Promise<AdminSettings> {
-    const changes: [string, string | number | boolean][] = [];
+    const changes: [string, Prisma.InputJsonValue][] = [];
+
+    if (input.country !== undefined) {
+      const code = String(input.country).trim().toUpperCase();
+      if (!isSupportedCountry(code)) throw invalid('Unknown country code');
+      changes.push([KEYS.country, code]);
+    }
+    if (input.regions !== undefined) {
+      const regions = (Array.isArray(input.regions) ? input.regions : []).map((r) => ({ id: String(r?.id ?? '').trim(), ar: String(r?.ar ?? '').trim(), en: String(r?.en ?? '').trim() }));
+      const ok = (r: Region) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.id) && r.ar.length >= 1 && r.ar.length <= 60 && r.en.length >= 1 && r.en.length <= 60;
+      if (regions.length < 1 || regions.length > 100 || !regions.every(ok) || new Set(regions.map((r) => r.id)).size !== regions.length) {
+        throw invalid('Regions need a unique id and a name in Arabic and English each');
+      }
+      changes.push([KEYS.regions, regions as unknown as Prisma.InputJsonValue]);
+    }
 
     if (input.currency !== undefined) {
       const code = String(input.currency).trim().toUpperCase();

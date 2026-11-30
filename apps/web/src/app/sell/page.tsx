@@ -5,14 +5,13 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ApiClientError,
   errorKey,
-  GOVERNORATES,
   UPLOAD_MAX_BYTES,
   type MessageKey,
   type SellerApplication,
   type SellerStatus,
   type UploadRef,
 } from '@be3li/shared';
-import { useAuth, useI18n } from '@be3li/web-kit';
+import { useAuth, useI18n, useRegions } from '@be3li/web-kit';
 import { SiteHeader } from '../SiteHeader';
 
 type Doc = { status: 'empty' } | { status: 'uploading' } | { status: 'ready'; ref: UploadRef; name: string };
@@ -75,6 +74,7 @@ function DocumentInput({
 function ApplyForm({ previous, onDone }: { previous: SellerApplication | null; onDone(): void }) {
   const { t, locale } = useI18n();
   const { api, user } = useAuth();
+  const regions = useRegions();
   const [businessName, setBusinessName] = useState(previous?.businessName ?? '');
   const [contactPhone, setContactPhone] = useState(previous?.contactPhone ?? user?.phone ?? '');
   const [governorate, setGovernorate] = useState(previous?.governorate ?? '');
@@ -152,7 +152,7 @@ function ApplyForm({ previous, onDone }: { previous: SellerApplication | null; o
         <label htmlFor="governorate">{t('address.governorate')}</label>
         <select id="governorate" className="input" value={governorate} onChange={(e) => setGovernorate(e.target.value)} required>
           <option value="">{t('publish.choose')}</option>
-          {GOVERNORATES.map((g) => (
+          {regions.map((g) => (
             <option key={g.id} value={g.id}>
               {locale === 'ar' ? g.ar : g.en}
             </option>

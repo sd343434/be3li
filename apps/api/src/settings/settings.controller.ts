@@ -1,9 +1,27 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { IsBoolean, IsIn, IsNumber, IsOptional, IsString, Length } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Length, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { DemoLocked, Public, Roles } from '../auth/decorators';
 import { SettingsService } from './settings.service';
 
+class RegionDto {
+  @IsString() @Length(1, 40)
+  id!: string;
+
+  @IsString() @Length(1, 60)
+  ar!: string;
+
+  @IsString() @Length(1, 60)
+  en!: string;
+}
+
 class UpdateSettingsDto {
+  @IsOptional() @IsString() @Length(2, 2)
+  country?: string;
+
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RegionDto)
+  regions?: RegionDto[];
+
   @IsOptional() @IsString() @Length(3, 3)
   currency?: string;
 

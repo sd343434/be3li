@@ -20,7 +20,6 @@ import {
 } from 'class-validator';
 import type { OrderStatus } from '@be3li/shared';
 import { CurrentUser, Roles } from '../auth/decorators';
-import { GOVERNORATE_IDS } from '../common/governorates';
 import { OrdersService } from './orders.service';
 
 const trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
@@ -29,7 +28,8 @@ class AddressDto {
   @IsString() @trim() @Length(2, 40)
   label!: string;
 
-  @IsIn(GOVERNORATE_IDS)
+  // Checked against the platform's regions by the service.
+  @IsString() @Length(1, 40)
   governorate!: string;
 
   @IsString() @trim() @Length(2, 60)

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { SettingsService } from '../settings/settings.service';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { IntegrationKind, IntegrationTestResult, IntegrationsView, PushIntegrationInput, SmsIntegrationInput, StorageIntegrationInput } from '@be3li/shared';
 import { ApiError } from '../common/api-error';
@@ -39,6 +40,7 @@ export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(ENV) private readonly env: Env,
+    private readonly settings: SettingsService,
   ) {
     this.key = createHash('sha256').update(`be3li:integrations:${env.jwtSecret}`).digest();
   }
@@ -158,7 +160,7 @@ export class IntegrationsService {
     const config = (await this.all())[kind];
     try {
       if (kind === 'sms') {
-        const phone = normalizePhone(input.phone ?? '', this.env.defaultPhoneRegion);
+        const phone = normalizePhone(input.phone ?? '', await this.settings.phoneRegion());
         if (!phone) throw new ApiError(400, 'phone_invalid', 'Invalid phone number');
         this.check('sms', { ...(config as SmsConfig), enabled: true });
         return { ok: true, detail: await sendHttpSms(config as SmsConfig, phone, 'بيعلي: رسالة تجريبية · be3li test message') };

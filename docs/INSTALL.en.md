@@ -96,7 +96,7 @@ after the month ends you have 3 days of grace with a warning at the top of the p
 
 Each service has a button to test the connection. Secrets are stored encrypted and are never shown again.
 
-**7. Platform settings.** In **Settings** set the currency, deposit percentage, commission, delivery fees,
+**7. Platform settings.** In **Settings** choose your country (it sets the currency and the regions), then set the deposit percentage, commission, delivery fees,
 auction fees and the bank-transfer (CliQ) account that wallet top-ups are paid to. Users pay by topping up
 their wallet with a transfer that the admin confirms; no card gateway is bundled.
 
@@ -193,12 +193,13 @@ Tests and type checking: `pnpm test` (the API tests need a database named `be3li
 | Logo | `packages/ui/src/logo.ts` |
 | Every text in the interface, Arabic and English | `packages/shared/src/i18n.ts` |
 | Categories and their attributes | `apps/api/prisma/categories.seed.ts`, then the admin panel |
-| Regions (governorates) | `apps/api/src/common/governorates.ts` and `GOVERNORATES` in `packages/shared/src/types.ts` (keep both equal) |
-| Default country for local phone numbers | `DEFAULT_PHONE_REGION` in the API environment |
+| Country, currency and regions | **Settings** in the admin panel (ready-made countries: `packages/shared/src/countries.ts`) |
 | Site address used in links and the sitemap | `NEXT_PUBLIC_SITE_URL` (set from `DOMAIN` by the installer) |
 
-The platform ships configured for Jordan (Jordanian dinar, Jordanian governorates, CliQ transfers). The
-currency and all fees are settings in the admin panel; the regions are in the file above.
+The platform starts configured for Jordan. To run it in another country, open **Settings** in the admin
+panel and choose the **Country**: 18 countries of the Arab world come ready with their currency and regions,
+and any other country works by typing its ISO code, its currency and its own list of regions. The country also
+decides how phone numbers written without a country code are read. All fees are settings on the same page.
 
 ## Part 5 — Optional public demo
 

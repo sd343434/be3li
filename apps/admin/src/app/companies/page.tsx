@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ApiClientError, errorKey, formatPrice, GOVERNORATES, type DeliveryCompanyDto, type DeliveryCompanyMode, type MessageKey } from '@be3li/shared';
-import { useAuth, useI18n } from '@be3li/web-kit';
+import { ApiClientError, errorKey, formatPrice, type DeliveryCompanyDto, type DeliveryCompanyMode, type MessageKey } from '@be3li/shared';
+import { useAuth, useI18n, useRegions } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
 const EMPTY = { name: '', contactPhone: '', dispatcherPhone: '', mode: 'app' as DeliveryCompanyMode, governorates: [] as string[], autoAssign: false, autoSameDay: false, webhookUrl: '' };
@@ -11,6 +11,7 @@ const EMPTY = { name: '', contactPhone: '', dispatcherPhone: '', mode: 'app' as 
 export default function CompaniesPage() {
   const { status, api } = useAuth();
   const { t, locale } = useI18n();
+  const regions = useRegions();
   const [companies, setCompanies] = useState<DeliveryCompanyDto[] | null>(null);
   const [adding, setAdding] = useState(false);
   /** The company being edited, or null while adding a new one. */
@@ -74,7 +75,7 @@ export default function CompaniesPage() {
   const editingCompany = editing ? (companies?.find((c) => c.id === editing) ?? null) : null;
   const toggleGov = (id: string) => setForm((f) => ({ ...f, governorates: f.governorates.includes(id) ? f.governorates.filter((g) => g !== id) : [...f.governorates, id] }));
   const money = (v: string) => formatPrice(v, currency, locale);
-  const gov = (id: string) => { const g = GOVERNORATES.find((x) => x.id === id); return g ? (locale === 'ar' ? g.ar : g.en) : id; };
+  const gov = (id: string) => { const g = regions.find((x) => x.id === id); return g ? (locale === 'ar' ? g.ar : g.en) : id; };
 
   return (
     <AdminShell>
@@ -112,7 +113,7 @@ export default function CompaniesPage() {
           <div className="field">
             <span>{t('admin.companyGovernorates')}</span>
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              {GOVERNORATES.map((g) => (
+              {regions.map((g) => (
                 <label key={g.id} className="check"><input type="checkbox" checked={form.governorates.includes(g.id)} onChange={() => toggleGov(g.id)} />{locale === 'ar' ? g.ar : g.en}</label>
               ))}
             </div>

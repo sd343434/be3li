@@ -1,12 +1,40 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiClientError, errorKey, formatPrice, type AdminSettings, type MessageKey } from '@be3li/shared';
+import { ApiClientError, COUNTRIES, errorKey, formatPrice, type AdminSettings, type MessageKey, type Region } from '@be3li/shared';
 import { useAuth, useI18n } from '@be3li/web-kit';
 import { AdminShell } from '../AdminShell';
 
-type Draft = Record<Exclude<keyof AdminSettings, 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled'>, string> & { autoAssign: boolean; sameDayEnabled: boolean; cardPaymentsEnabled: boolean };
-type NumberKey = Exclude<keyof AdminSettings, 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled' | 'cliqAlias' | 'cliqName'>;
+type Draft = Record<Exclude<keyof AdminSettings, 'regions' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled'>, string> & {
+  /** One region a line: the Arabic name, then "|", then the English name. */
+  regionsText: string;
+  /** Regions whose ids are kept when their names come back from the text. */
+  knownRegions: Region[];
+  autoAssign: boolean;
+  sameDayEnabled: boolean;
+  cardPaymentsEnabled: boolean;
+};
+
+const regionsToText = (regions: Region[]) => regions.map((r) => (r.ar === r.en ? r.ar : `${r.ar} | ${r.en}`)).join('\n');
+
+/** Reads the regions box back. A known name keeps its id, so addresses saved under it stay valid; a new one gets an id from its English name. */
+function textToRegions(text: string, known: Region[]): Region[] {
+  const used = new Set<string>();
+  return text
+    .split('\n')
+    .map((line) => line.split('|').map((part) => part.trim()))
+    .filter(([ar]) => ar)
+    .map(([ar, en], index) => {
+      const name = en || ar;
+      const match = known.find((r) => !used.has(r.id) && (r.ar === ar || r.en === name));
+      let id = match?.id ?? (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || `region-${index + 1}`);
+      for (let n = 2; used.has(id); n++) id = `${id.replace(/-\d+$/, '')}-${n}`;
+      used.add(id);
+      return { id, ar, en: name };
+    });
+}
+
+type NumberKey = Exclude<keyof AdminSettings, 'country' | 'regions' | 'currency' | 'deliveryFeeMode' | 'autoAssign' | 'sameDayEnabled' | 'cardPaymentsEnabled' | 'cliqAlias' | 'cliqName'>;
 interface NumberField {
   key: NumberKey;
   label: MessageKey;
@@ -48,6 +76,9 @@ export default function SettingsPage() {
   const [error, setError] = useState<MessageKey | null>(null);
 
   const toDraft = (s: AdminSettings): Draft => ({
+    country: s.country,
+    regionsText: regionsToText(s.regions),
+    knownRegions: s.regions,
     currency: s.currency,
     depositPercent: String(s.depositPercent),
     commissionPercent: String(s.commissionPercent),
@@ -83,6 +114,8 @@ export default function SettingsPage() {
     setError(null);
     try {
       const next = await api.admin.updateSettings({
+        country: draft.country.trim().toUpperCase(),
+        regions: textToRegions(draft.regionsText, draft.knownRegions),
         currency: draft.currency.trim(),
         depositPercent: Number(draft.depositPercent),
         commissionPercent: Number(draft.commissionPercent),
@@ -114,6 +147,7 @@ export default function SettingsPage() {
     }
   }
 
+  const preset = draft ? COUNTRIES.find((c) => c.code === draft.country.toUpperCase()) : undefined;
   const fixed = draft?.deliveryFeeMode === 'fixed';
   const example = !draft ? 0 : fixed ? Number(draft.deliveryFixedFee) : Number(draft.deliveryBaseFee) + Number(draft.deliveryFeePerKm) * 10;
 
@@ -134,6 +168,40 @@ export default function SettingsPage() {
         <p className="muted">{t('common.loading')}</p>
       ) : (
         <form className="stack" onSubmit={save} style={{ maxWidth: 640 }}>
+          <div className="field">
+            <label htmlFor="country">{t('admin.country')}</label>
+            <select
+              id="country"
+              className="input"
+              value={preset ? preset.code : 'other'}
+              onChange={(e) => {
+                const chosen = COUNTRIES.find((c) => c.code === e.target.value);
+                // A ready-made country brings its currency and regions; they can still be edited below.
+                if (chosen) setDraft({ ...draft, country: chosen.code, currency: chosen.currency, regionsText: regionsToText(chosen.regions), knownRegions: [...draft.knownRegions, ...chosen.regions] });
+                else setDraft({ ...draft, country: '' });
+              }}
+            >
+              {COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {locale === 'ar' ? c.ar : c.en}
+                </option>
+              ))}
+              <option value="other">{t('admin.countryOther')}</option>
+            </select>
+            <span className="hint">{t('admin.countryHint')}</span>
+          </div>
+          {preset ? null : (
+            <div className="field">
+              <label htmlFor="countryCode">{t('admin.countryCode')}</label>
+              <input id="countryCode" className="input ltr" style={{ textAlign: 'start', textTransform: 'uppercase' }} maxLength={2} value={draft.country} onChange={(e) => setDraft({ ...draft, country: e.target.value })} required />
+              <span className="hint">{t('admin.countryCodeHint')}</span>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="regions">{t('admin.regions')}</label>
+            <textarea id="regions" className="input" style={{ minHeight: 180, paddingBlock: 12 }} value={draft.regionsText} onChange={(e) => setDraft({ ...draft, regionsText: e.target.value })} required />
+            <span className="hint">{t('admin.regionsHint')}</span>
+          </div>
           <div className="field">
             <label htmlFor="currency">{t('admin.currency')}</label>
             <input id="currency" className="input ltr" style={{ textAlign: 'start', textTransform: 'uppercase' }} maxLength={3} value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })} required />
