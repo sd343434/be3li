@@ -200,6 +200,9 @@ currency and all fees are settings in the admin panel; the regions are in the fi
 `deploy/demo/` runs a separate copy with sample data, fixed demo accounts listed on the sign-in screens,
 sensitive settings locked, and a nightly reset. Its compose file expects an existing reverse proxy on a Docker
 network named `showcase_edge`; see `deploy/demo/README.md` (Arabic) and adapt it to your proxy.
+The sample photos and videos are not included: before running the demo, put your own files in
+`deploy/demo/seed/demo-images` and `deploy/demo/seed/demo-videos` under the file names that
+`deploy/demo/seed/seed-demo.mjs` refers to.
 
 ## License
 

@@ -36,6 +36,8 @@ bash /root/be3li/scripts/package.sh
 LICENSE_URL=https://be3li-license.<دومينك> bash scripts/package.sh
 ```
 
+صور وفيديوهات العرض التجريبي (`deploy/demo/seed/demo-images` و `demo-videos`) ما بتنزل بملف البيع.
+
 بدون خادم تراخيص، الملف بيطلع بدون قفل (والسكربت بينبّهك). نسختك إنت والنسخة التجريبية ما بيطلبوا كود أبداً.
 
 ## مهم

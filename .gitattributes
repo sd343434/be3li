@@ -3,3 +3,5 @@
 /scripts/package.sh export-ignore
 /apps/api/test/license.e2e-spec.ts export-ignore
 /.gitattributes export-ignore
+/deploy/demo/seed/demo-images export-ignore
+/deploy/demo/seed/demo-videos export-ignore

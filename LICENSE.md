@@ -38,7 +38,7 @@ The Software is licensed, not sold. The Licensor keeps all rights, title and int
 
 The Software uses open-source packages (listed in the `package.json` files), fonts and services that are licensed by their own owners under their own terms. Those terms apply to those components and are not changed by this agreement. Accounts with outside services (SMS provider, Firebase, S3-compatible storage, app stores, hosting) are the Licensee's own responsibility and cost.
 
-The sample photos, videos and records in `deploy/demo/seed` are included for demonstration only and must not be used in a production deployment.
+The sample records created by `deploy/demo/seed` are for demonstration only and must not be used in a production deployment. The sample photos and videos of the seller's own demo are not part of the package.
 
 ## 5. Updates and support
 
